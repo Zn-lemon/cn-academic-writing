@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Copyrighted books, OCR dumps, and generated local databases (BYOB — NEVER commit)
+*.pdf
+*.db
+*.sqlite
+*.sqlite3
+*.jsonl
+*.zip
+ocr_output/
+books/
+skills/cn-academic-writing/data/
+skills/cn-academic-writing/references/*_index.md
+
+# Local scratch / test artifacts
+tmp-tests/
+*.lock
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo

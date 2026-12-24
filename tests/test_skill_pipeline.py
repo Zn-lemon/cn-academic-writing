@@ -1,0 +1,231 @@
+"""Automated verification suite for cn-academic-writing (stdlib unittest)."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+QUERY_SCRIPT = (
+    REPO_ROOT / "skills" / "cn-academic-writing" / "scripts" / "query_books.py"
+)
+BUILD_SCRIPT = REPO_ROOT / "tools" / "build_db.py"
+NOTEBOOK_PATH = REPO_ROOT / "tools" / "colab_ocr_cn_books.ipynb"
+AUDIT_SCRIPT = REPO_ROOT / "scripts" / "privacy_audit.py"
+INSTALL_PS1 = REPO_ROOT / "install.ps1"
+
+
+def _run_py(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+    return subprocess.run(
+        [sys.executable, str(script), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        check=False,
+    )
+
+
+class TestSkillPipeline(unittest.TestCase):
+    def test_synthetic_build_and_query_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ocr_dir = tmp / "ocr"
+            out_skill = tmp / "skill"
+            ocr_dir.mkdir()
+
+            samples = {
+                "babai": [
+                    {
+                        "book_id": "babai",
+                        "pdf_page": 6,
+                        "text": "关于 guānyú 〔介〕 1. 提出动作涉及的事物。 | 关于这个问题，我们还要讨论。\n· 1 ·",
+                        "chars": 45,
+                        "blank": False,
+                        "flagged": False,
+                    },
+                    {
+                        "book_id": "babai",
+                        "pdf_page": 50,
+                        "text": "这么宽你迈·得·过·去吗？ | 趋₁ 趋₂ 4. 没+动+趋。\n· 45 ·",
+                        "chars": 35,
+                        "blank": False,
+                        "flagged": False,
+                    },
+                ],
+                "biaozhun18": [
+                    {
+                        "book_id": "biaozhun18",
+                        "pdf_page": 50,
+                        "text": "2.2.1 国际标准刊号\n数值范围一般用浪纹线“～”或一字线“—”连接，如 5%～10%。\n40",
+                        "chars": 45,
+                        "blank": False,
+                        "flagged": False,
+                    }
+                ],
+                "yubing818": [
+                    {
+                        "book_id": "yubing818",
+                        "pdf_page": 50,
+                        "text": "第3章 词语不当\n原句：由于使用了新方法，使误差大幅下降。主语残缺。\n37",
+                        "chars": 35,
+                        "blank": False,
+                        "flagged": False,
+                    }
+                ],
+                "yufaxiuci": [
+                    {
+                        "book_id": "yufaxiuci",
+                        "pdf_page": 50,
+                        "text": "38 语法修辞讲话\n二 词义\n标点符号是书面语言的重要辅助工具。",
+                        "chars": 32,
+                        "blank": False,
+                        "flagged": False,
+                    }
+                ],
+            }
+            for book_id, rows in samples.items():
+                (ocr_dir / f"{book_id}.jsonl").write_text(
+                    "\n".join(json.dumps(r, ensure_ascii=False) for r in rows),
+                    encoding="utf-8",
+                )
+
+            res_build = _run_py(
+                BUILD_SCRIPT, "--input", str(ocr_dir), "--out-skill", str(out_skill)
+            )
+            self.assertEqual(res_build.returncode, 0, msg=res_build.stderr)
+
+            db_path = out_skill / "data" / "books.db"
+            self.assertTrue(db_path.is_file())
+            for expected_idx in (
+                "babai_index.md",
+                "biaozhun18_index.md",
+                "yubing818_index.md",
+                "yufaxiuci_index.md",
+            ):
+                self.assertTrue((out_skill / "references" / expected_idx).is_file())
+
+            res_stats = _run_py(QUERY_SCRIPT, "--db", str(db_path), "stats")
+            self.assertEqual(res_stats.returncode, 0, msg=res_stats.stderr)
+            self.assertIn("Total books: 4 | Total pages: 5", res_stats.stdout)
+
+            res_entry = _run_py(
+                QUERY_SCRIPT, "--db", str(db_path), "entry", "关于", "--book", "babai"
+            )
+            self.assertEqual(res_entry.returncode, 0, msg=res_entry.stderr)
+            self.assertIn("书内第 1 页", res_entry.stdout)
+
+            res_search = _run_py(
+                QUERY_SCRIPT,
+                "--db",
+                str(db_path),
+                "search",
+                "数值范围",
+                "--book",
+                "biaozhun18",
+            )
+            self.assertEqual(res_search.returncode, 0, msg=res_search.stderr)
+            self.assertIn("5%～10%", res_search.stdout)
+            self.assertIn("书内第 40 页", res_search.stdout)
+
+            res_page = _run_py(
+                QUERY_SCRIPT, "--db", str(db_path), "page", "yufaxiuci", "38"
+            )
+            self.assertEqual(res_page.returncode, 0, msg=res_page.stderr)
+            self.assertIn("标点符号", res_page.stdout)
+
+            res_babai = _run_py(
+                QUERY_SCRIPT, "--db", str(db_path), "page", "babai", "45"
+            )
+            self.assertEqual(res_babai.returncode, 0, msg=res_babai.stderr)
+            self.assertIn("趋₁", res_babai.stdout)
+
+            res_missing = _run_py(
+                QUERY_SCRIPT, "--db", str(tmp / "missing.db"), "stats"
+            )
+            self.assertEqual(res_missing.returncode, 2)
+            self.assertIn("独立模式", res_missing.stderr)
+
+    def test_notebook_valid_and_ast_clean(self) -> None:
+        self.assertTrue(NOTEBOOK_PATH.is_file())
+        nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(nb.get("nbformat"), 4)
+        self.assertEqual(nb.get("nbformat_minor"), 5)
+        code_cells = [c for c in nb.get("cells", []) if c.get("cell_type") == "code"]
+        self.assertGreaterEqual(len(code_cells), 5)
+        for cell in code_cells:
+            ast.parse("".join(cell.get("source", [])))
+
+    def test_privacy_audit_passes_repo_and_catches_violations(self) -> None:
+        res_clean = _run_py(AUDIT_SCRIPT, "--root", str(REPO_ROOT), "--json")
+        self.assertEqual(
+            res_clean.returncode, 0, msg=res_clean.stdout + res_clean.stderr
+        )
+        payload = json.loads(res_clean.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["count"], 0)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / "books.db").write_bytes(b"sqlite")
+            (tmp / "CLAUDE.md").write_text("# forbidden\n", encoding="utf-8")
+            (tmp / "leak.txt").write_text(
+                "C:\\Us"
+                + "ers\\realperson\\secret.txt\n"
+                + "contact"
+                + "@realcompany.net\n",
+                encoding="utf-8",
+            )
+            res_bad = _run_py(AUDIT_SCRIPT, "--root", str(tmp), "--json")
+            self.assertEqual(res_bad.returncode, 1)
+            bad_rules = {f["rule"] for f in json.loads(res_bad.stdout)["findings"]}
+            self.assertIn("forbidden_asset_extension", bad_rules)
+            self.assertIn("forbidden_path", bad_rules)
+            self.assertIn("windows_user_path", bad_rules)
+            self.assertIn("email_address", bad_rules)
+
+    def test_installer_dry_run(self) -> None:
+        if os.name != "nt":
+            self.skipTest("PowerShell installer dry-run check runs on Windows.")
+        pwsh = shutil.which("powershell.exe") or shutil.which("powershell")
+        if not pwsh:
+            self.skipTest("powershell.exe not found")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = Path(tmpdir) / "cn-academic-writing"
+            res = subprocess.run(
+                [
+                    pwsh,
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(INSTALL_PS1),
+                    "-Target",
+                    "custom",
+                    "-CustomPath",
+                    str(dest),
+                    "-DryRun",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertIn("[DRY-RUN]", res.stdout)
+            self.assertFalse(dest.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

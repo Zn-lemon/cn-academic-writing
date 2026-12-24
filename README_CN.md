@@ -1,0 +1,115 @@
+# `cn-academic-writing` — 中文理工学术写作与责编审校 Agent Skill
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-orange.svg)](./LICENSE)
+[![Agent Skill](https://img.shields.io/badge/Format-Agent%20Skill%20(SKILL.md)-blue.svg)](./skills/cn-academic-writing/SKILL.md)
+[![Zero Dependencies](https://img.shields.io/badge/Lookup%20CLI-Python%203.10%2B%20Stdlib-brightgreen.svg)](./skills/cn-academic-writing/scripts/query_books.py)
+
+**[English Documentation (README.md)](./README.md)**
+
+面向**理工 / 生医 / 计算机**领域的便携、供应商中立 **Agent Skill**，适用于中文科研论文、综述、学位论文与基金申请书。核心目标是**去除 AI 味与英文直译腔**、**对齐现行国家标准（GB/T）**、执行**科技期刊责编式三段交付**，并在用户自备合法参考书建库后（**BYOB**）启用本地离线 **SQLite FTS5** 原文书证核查。
+
+> **版权与 BYOB 声明：** 本仓库**不包含任何受版权保护的 PDF、OCR 文本、`books.db` 数据库或书目词条索引文件**。仓库自带规则、现行国标速查表、检索 CLI 以及可复现的 OCR / 建库脚本，安装后即可开箱使用（独立模式）；如需完整书证核查，请使用您本人合法获得的参考书在本地构建索引。
+
+> **开源协议声明（`MITNC-1.0`）：** 本项目采用 **MITNC-1.0**（[`LICENSE`](./LICENSE)）许可：向除 **Anthropic, PBC**（及其关联方、ClaudeBot 等爬虫、训练/评估管线）之外的所有人授予宽松的 MIT 风格使用权。请注意，它**不是** OSI 认证的标准 MIT 协议。
+
+---
+
+## 三层渐进式架构
+
+| 层级 | 文件 | 作用 |
+| :--- | :--- | :--- |
+| **第 1 层：超轻量路由** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | 触发边界、去 AI 味与学术严谨度五条铁律、防编造查库协议、固定三段式交付模板。 |
+| **第 2 层：速查索引** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md)（自带）+ 本地 `references/*_index.md`（BYOB 生成） | 公共现行国标速查表随仓附带；四书分册目录/词条索引由用户在本地建库时自动生成。 |
+| **第 3 层：离线精准检索** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + 本地 `data/books.db`（BYOB 生成） | 纯 Python 标准库 SQLite + 中文二元切词（bigram）FTS5，毫秒级抽取 1–3 段原文及书内/PDF 页码。 |
+
+### 两种运行模式
+
+1. **独立模式（默认开箱即用，无需建库）**：安装后立刻启用去 AI 味五条铁律、现行国标仲裁（`GB/T 7714-2015`、`GB/T 15834-2011`、`GB/T 15835-2011`、`GB 3100~3102`、`GB/T 9999.1/.2-2018`）以及三段式审校输出；若 `data/books.db` 不存在，**严禁编造任何书名或页码**。
+2. **完整四书核查模式（BYOB 本地建库后自动启用）**：对用户自备合法副本建库后，改稿引书前必须先调用 `query_books.py` 核实真实原文：
+   - `babai` — 《现代汉语八百词（增订本）》（虚词、搭配、例句辨析）
+   - `yubing818` — 《科技书刊语病剖析：修辞818例》（科技论文语病分类与病句对照）
+   - `yufaxiuci` — 《语法修辞讲话》（基础语法、句子成分与标点总则）
+   - `biaozhun18` — 《科技书刊标准化18讲》（量与单位、数字、图表、文献著录原理）
+
+---
+
+## 核心铁律与交付格式
+
+- **五条铁律**：① 严打英文被动与名词化翻译腔；② 清除 AI 高频套话与浮夸形容词；③ 拆解长定语叠罗汉与「进行 / 开展 / 加以」等虚化动词；④ 严查虚词、逻辑连词与主语残缺（`关于/对于`、`从而/进而`、`由于……使……`）；⑤ **学术严谨度红线**——绝不擅自改变论断强度（`提示` ≠ `证实`），绝不篡改专业术语与数值口径。
+- **固定三段式改稿交付**：
+  1. `### 1. 修改后成稿`：干净、可直接复制的定稿；
+  2. `### 2. 逐条修改对照表`：原句 ｜ 修改后 ｜ 改动理由与书证（仅在 `query_books.py` 核实到真实原文时附 `《书名》· 词条/讲次 · 第 X 页`）；
+  3. `### 3. 待你拍板的存疑处`：语义歧义、术语统一与论断强度留给作者决策。
+
+---
+
+## 快速开始
+
+### 1. 安装 Skill
+
+**Windows（PowerShell）：**
+```powershell
+git clone https://github.com/Zn-lemon/cn-academic-writing.git
+cd cn-academic-writing
+
+# 预览安装（不改文件）
+.\install.ps1 -Target antigravity -DryRun
+
+# 安装到全局（升级加 -Force；默认保留本地已建好的 data/ 与 *_index.md）
+.\install.ps1 -Target antigravity
+.\install.ps1 -Target codex
+.\install.ps1 -Target workspace -WorkspacePath "D:\Projects\my-repo"
+```
+
+**macOS / Linux：**
+```bash
+git clone https://github.com/Zn-lemon/cn-academic-writing.git
+cd cn-academic-writing
+
+./install.sh --target antigravity --dry-run
+./install.sh --target antigravity
+./install.sh --target codex
+./install.sh --target workspace --workspace /path/to/your-repo
+```
+
+### 2. 可选：用自备参考书构建离线书库（BYOB）
+
+1. 将您本人合法获得的参考书 PDF 上传至 Google Drive 的 `MyDrive/cn_academic_writing_ocr/`（推荐命名为 `yubing818.pdf`、`biaozhun18.pdf`、`yufaxiuci.pdf`、`babai.pdf`，亦支持含书名关键字的文件名，支持仅上传部分书）。
+2. 在 Google Colab GPU 运行时（推荐 A100 / G4 / L4）打开 [`tools/colab_ocr_cn_books.ipynb`](./tools/colab_ocr_cn_books.ipynb) 全部运行。脚本优先采用 `Qwen/Qwen2.5-VL-7B-Instruct-AWQ` + `vLLM`（支持 bf16 与 `Transformers + SDPA` 自动回退），内置分书定制提示词（滤除手写批注、保留轻声点与上下标、病句原文绝不自动纠错）、每批关闭并 `fsync` 保证 Drive FUSE 实时落盘，完成后打包 `cn_books_ocr.zip` 并自动释放 GPU（`runtime.unassign()`）。
+3. 将 `cn_books_ocr.zip` 下载到本地，运行建库脚本写入已安装的 Skill 目录：
+
+```bash
+# 可选传入 --pdf-dir 以提取 PDF 内置书签目录（如《修辞818例》三级目录）
+python3 tools/build_db.py \
+  --input /path/to/cn_books_ocr.zip \
+  --out-skill ~/.gemini/config/skills/cn-academic-writing \
+  --pdf-dir /path/to/your-pdfs
+```
+
+> 如需重新生成 Notebook，可运行 `python3 tools/make_notebook.py`（加 `--book babai` 可生成单书版）。
+
+### 3. 本地检索与验证
+
+```bash
+python3 skills/cn-academic-writing/scripts/query_books.py stats
+python3 skills/cn-academic-writing/scripts/query_books.py entry "关于" --book babai
+python3 skills/cn-academic-writing/scripts/query_books.py search "数值范围" --book biaozhun18
+python3 skills/cn-academic-writing/scripts/query_books.py page yubing818 50 --span 0
+```
+
+---
+
+## 本地测试与隐私审计
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 scripts/privacy_audit.py
+```
+
+`scripts/privacy_audit.py` 会自动拦截个人路径、邮箱、手机号、密钥/令牌、标准 `"MIT"` manifest 声明、禁止的厂商文件，以及 `.pdf` / `.db` / `.sqlite` / `.sqlite3` / `.jsonl` / `.zip` 等受版权保护或本地数据扩展名。
+
+---
+
+## 协议
+
+本项目采用 **MITNC-1.0** 协议发布，详见 [`LICENSE`](./LICENSE)。向除 Anthropic, PBC 之外的所有人授予 MIT 风格许可。第三方工具与模型（`PyMuPDF`、`vLLM`、`Qwen2.5-VL`）及用户自备参考书仍各自受其原始协议与版权约束。
