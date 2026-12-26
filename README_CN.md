@@ -18,24 +18,24 @@
 
 | 层级 | 文件 | 作用 |
 | :--- | :--- | :--- |
-| **第 1 层：超轻量路由** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | 触发边界、去 AI 味与学术严谨度五条铁律、防编造查库协议、固定三段式交付模板。 |
-| **第 2 层：速查索引** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md)（自带）+ 本地 `references/*_index.md`（BYOB 生成） | 公共现行国标速查表随仓附带；四书分册目录/词条索引由用户在本地建库时自动生成。 |
-| **第 3 层：离线精准检索** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + 本地 `data/books.db`（BYOB 生成） | 纯 Python 标准库 SQLite + 中文二元切词（bigram）FTS5，毫秒级抽取 1–3 段原文及书内/PDF 页码。 |
+| **第 1 层：超轻量路由** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | 触发边界、问题与证据驱动起草流（含轻量润色分流）、去 AI 味/防苟简/学术严谨度七条铁律、防编造查库协议、固定三段式交付模板。 |
+| **第 2 层：按需速查手册** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md) + [`references/docx_zotero_typesetting.md`](./skills/cn-academic-writing/references/docx_zotero_typesetting.md)（自带）+ 本地 `references/*_index.md`（BYOB 生成） | 公共现行国标速查表与按需 Word/WPS/Zotero 排版及删章连锁核查手册随仓附带；四书分册目录/词条索引由用户在本地建库时自动生成。 |
+| **第 3 层：离线检索与三态预检** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + [`scripts/manuscript_preflight.py`](./skills/cn-academic-writing/scripts/manuscript_preflight.py) + 本地 `data/books.db`（BYOB 生成） | 纯 Python 标准库 SQLite + 中文二元切词（bigram）FTS5 毫秒级检索，以及零依赖三态（`PASS_MECHANICAL` / `REVIEW_REQUIRED` / `FAIL`）防漂移与 Zotero OOXML 域预检器。 |
 
 ### 两种运行模式
 
-1. **独立模式（默认开箱即用，无需建库）**：安装后立刻启用去 AI 味五条铁律、现行国标仲裁（`GB/T 7714-2015`、`GB/T 15834-2011`、`GB/T 15835-2011`、`GB 3100~3102`、`GB/T 9999.1/.2-2018`）以及三段式审校输出；若 `data/books.db` 不存在，**严禁编造任何书名或页码**。
+1. **独立模式（默认开箱即用，无需建库）**：安装后立刻启用问题与证据驱动起草流、去 AI 味与防苟简七条铁律、现行国标仲裁（`GB/T 7714-2015`、`GB/T 15834-2011`、`GB/T 15835-2011`、`GB 3100~3102`、`GB/T 9999.1/.2-2018`）、确定性三态预检（`manuscript_preflight.py`）以及三段式审校输出；若 `data/books.db` 不存在，**严禁编造任何书名或页码**。
 2. **完整四书核查模式（BYOB 本地建库后自动启用）**：对用户自备合法副本建库后，改稿引书前必须先调用 `query_books.py` 核实真实原文：
    - `babai` — 《现代汉语八百词（增订本）》（虚词、搭配、例句辨析）
-   - `yubing818` — 《科技书刊语病剖析：修辞818例》（科技论文语病分类与病句对照）
+   - `yubing818` — 《科技书刊语病剖析：修辞818例》（科技论文语病、防苟简及第 9/11/12 章语篇连贯）
    - `yufaxiuci` — 《语法修辞讲话》（基础语法、句子成分与标点总则）
-   - `biaozhun18` — 《科技书刊标准化18讲》（量与单位、数字、图表、文献著录原理）
+   - `biaozhun18` — 《科技书刊标准化18讲》（综述综合/立论谋篇/引言结论 p.56/58/67–69 及量、单位、数字、图表、著录原理）
 
 ---
 
 ## 核心铁律与交付格式
 
-- **五条铁律**：① 严打英文被动与名词化翻译腔；② 清除 AI 高频套话与浮夸形容词；③ 拆解长定语叠罗汉与「进行 / 开展 / 加以」等虚化动词；④ 严查虚词、逻辑连词与主语残缺（`关于/对于`、`从而/进而`、`由于……使……`）；⑤ **学术严谨度红线**——绝不擅自改变论断强度（`提示` ≠ `证实`），绝不篡改专业术语与数值口径。
+- **问题与证据驱动起草 + 七条铁律**：① 严打英文被动、名词化翻译腔与「边界」硬译词；② 清除 AI 套话、PPT 黑话与模板骨架（保护真专业术语）；③ 拆解长定语叠罗汉与虚化动词（不设机械句长配额）；④ 严防语句「苟简」、缩写硬拼与证据越界（严格区分「所检摘要未见报道（待核全文）」与全文核验结果）；⑤ 严查虚词、逻辑连词与「减少禁用倍数」硬规范；⑥ **学术严谨度红线**——绝不擅自改变论断强度（`提示` ≠ `证实`），绝不篡改专业术语与数值口径；⑦ 标题逻辑与整章删改 7 项全文连锁清查。
 - **固定三段式改稿交付**：
   1. `### 1. 修改后成稿`：干净、可直接复制的定稿；
   2. `### 2. 逐条修改对照表`：原句 ｜ 修改后 ｜ 改动理由与书证（仅在 `query_books.py` 核实到真实原文时附 `《书名》· 词条/讲次 · 第 X 页`）；

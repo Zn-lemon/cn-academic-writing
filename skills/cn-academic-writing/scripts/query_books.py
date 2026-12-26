@@ -94,7 +94,7 @@ def _open_db(db_path: Path) -> sqlite3.Connection:
     if not db_path.exists():
         print(
             f"[INFO] Local SQLite index not found: {db_path}\n"
-            "当前为独立模式（仅启用去 AI 味五条铁律、三段式交付与现行国标速查）。\n"
+            "当前为独立模式（完整启用问题与证据驱动起草流、去 AI 味与防苟简七条铁律、现行国标速查、三态确定性预检 scripts/manuscript_preflight.py 与三段式交付）。\n"
             "如需启用完整四书原文核查，请自备合法参考书后按 README 运行 tools/colab_ocr_cn_books.ipynb 与 tools/build_db.py 构建 data/books.db。",
             file=sys.stderr,
         )

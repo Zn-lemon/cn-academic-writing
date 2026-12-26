@@ -155,6 +155,9 @@ class TestSkillPipeline(unittest.TestCase):
             )
             self.assertEqual(res_missing.returncode, 2)
             self.assertIn("独立模式", res_missing.stderr)
+            self.assertIn("七条铁律", res_missing.stderr)
+            self.assertIn("manuscript_preflight.py", res_missing.stderr)
+            self.assertNotIn("五条铁律", res_missing.stderr)
 
     def test_notebook_valid_and_ast_clean(self) -> None:
         self.assertTrue(NOTEBOOK_PATH.is_file())
@@ -225,6 +228,109 @@ class TestSkillPipeline(unittest.TestCase):
             self.assertEqual(res.returncode, 0, msg=res.stderr)
             self.assertIn("[DRY-RUN]", res.stdout)
             self.assertFalse(dest.exists())
+
+    def test_preflight_and_on_demand_typesetting_assets(self) -> None:
+        skill_dir = REPO_ROOT / "skills" / "cn-academic-writing"
+        preflight_script = skill_dir / "scripts" / "manuscript_preflight.py"
+        typeset_doc = skill_dir / "references" / "docx_zotero_typesetting.md"
+        skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+
+        self.assertTrue(preflight_script.is_file())
+        self.assertTrue(typeset_doc.is_file())
+        self.assertIn("所检摘要未见报道（待核全文）", skill_md)
+        self.assertIn("立论与谋篇", skill_md)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            b = tmp / "before.md"
+            a_ok = tmp / "after_ok.md"
+            a_bad = tmp / "after_bad.md"
+            b.write_text("处理 5 μM后样本量 n = 8 [1]。\n", encoding="utf-8")
+            a_ok.write_text("处理 5 μM后样本量 n=8 [1]。\n", encoding="utf-8")
+            a_bad.write_text("处理 5 mM后样本量 n=8 [1]。\n", encoding="utf-8")
+
+            res_ok = _run_py(preflight_script, "--compare", str(b), str(a_ok), "--json")
+            self.assertEqual(res_ok.returncode, 0, msg=res_ok.stdout + res_ok.stderr)
+            self.assertEqual(json.loads(res_ok.stdout)["verdict"], "PASS_MECHANICAL")
+
+            res_bad = _run_py(
+                preflight_script, "--compare", str(b), str(a_bad), "--json"
+            )
+            self.assertEqual(res_bad.returncode, 1, msg=res_bad.stdout + res_bad.stderr)
+            self.assertEqual(json.loads(res_bad.stdout)["verdict"], "FAIL")
+
+            b_tc = tmp / "two_clause_before.md"
+            a_tc_swap = tmp / "two_clause_swap.md"
+            a_tc_ok = tmp / "two_clause_ok.md"
+            b_tc.write_text(
+                "该处理提高了生物量 20%，并降低了死亡率 10%。\n", encoding="utf-8"
+            )
+            a_tc_swap.write_text(
+                "该处理降低了生物量 20%，并提高了死亡率 10%。\n", encoding="utf-8"
+            )
+            a_tc_ok.write_text(
+                "该处理提升了生物量 20%，且降低了死亡率 10%。\n", encoding="utf-8"
+            )
+            res_tc_swap = _run_py(
+                preflight_script, "--compare", str(b_tc), str(a_tc_swap), "--json"
+            )
+            self.assertEqual(
+                res_tc_swap.returncode, 1, msg=res_tc_swap.stdout + res_tc_swap.stderr
+            )
+            self.assertIn(
+                json.loads(res_tc_swap.stdout)["verdict"], {"REVIEW_REQUIRED", "FAIL"}
+            )
+            res_tc_ok = _run_py(
+                preflight_script, "--compare", str(b_tc), str(a_tc_ok), "--json"
+            )
+            self.assertEqual(
+                res_tc_ok.returncode, 0, msg=res_tc_ok.stdout + res_tc_ok.stderr
+            )
+            self.assertEqual(json.loads(res_tc_ok.stdout)["verdict"], "PASS_MECHANICAL")
+
+            zh_cases = [
+                (
+                    "neg_swap",
+                    "处理甲未调节生长，而处理乙调节了产量。\n",
+                    "处理甲调节了生长，而处理乙未调节产量。\n",
+                    1,
+                    "REVIEW_REQUIRED",
+                ),
+                (
+                    "causal_swap",
+                    "因子甲导致叶片褐化，而因子乙与根长缩短相关。\n",
+                    "因子甲与叶片褐化相关，而因子乙导致根长缩短。\n",
+                    1,
+                    "REVIEW_REQUIRED",
+                ),
+                (
+                    "erfei_flip",
+                    "该处理提高了生物量 20%，而非降低死亡率 10%。\n",
+                    "该处理提高了生物量 20%，并降低死亡率 10%。\n",
+                    1,
+                    "REVIEW_REQUIRED",
+                ),
+                (
+                    "fronted_benign",
+                    "如前所述，该处理提高了生物量 20%。\n",
+                    "该处理提高了生物量 20%，如前所述。\n",
+                    0,
+                    "PASS_MECHANICAL",
+                ),
+            ]
+            for label, before_txt, after_txt, exp_rc, exp_verdict in zh_cases:
+                with self.subTest(zh_preflight=label):
+                    f_b = tmp / f"{label}_b.md"
+                    f_a = tmp / f"{label}_a.md"
+                    f_b.write_text(before_txt, encoding="utf-8")
+                    f_a.write_text(after_txt, encoding="utf-8")
+                    r = _run_py(
+                        preflight_script, "--compare", str(f_b), str(f_a), "--json"
+                    )
+                    self.assertEqual(
+                        r.returncode, exp_rc, msg=f"{label}: {r.stdout}{r.stderr}"
+                    )
+                    self.assertEqual(json.loads(r.stdout)["verdict"], exp_verdict)
 
 
 if __name__ == "__main__":

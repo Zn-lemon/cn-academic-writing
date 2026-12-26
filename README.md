@@ -18,24 +18,24 @@ A portable, vendor-neutral **Agent Skill** designed for **STEM, biomedical, and 
 
 | Layer | File(s) | Purpose |
 | :--- | :--- | :--- |
-| **Layer 1: Lightweight Router** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | Trigger boundaries, 5 anti-AI-flavor & academic-rigor iron laws, anti-hallucination citation protocol, and 3-section revision template. |
-| **Layer 2: Quick References** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md) *(bundled)* + local `references/*_index.md` *(BYOB)* | Public old-vs-current GB standards table ships out of the box; per-book headword/section indexes are generated locally when you build your DB. |
-| **Layer 3: Offline Exact Lookup** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + local `data/books.db` *(BYOB)* | Pure Python stdlib SQLite + CJK-bigram FTS5 CLI returning top 1–3 verbatim snippets with printed and PDF page numbers. |
+| **Layer 1: Lightweight Router** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | Trigger boundaries, problem-and-evidence drafting workflow (with lightweight polish fast-path), 7 anti-AI-flavor / anti-overcompression / rigor iron laws, anti-hallucination citation protocol, and 3-section revision template. |
+| **Layer 2: Quick References** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md) + [`references/docx_zotero_typesetting.md`](./skills/cn-academic-writing/references/docx_zotero_typesetting.md) *(bundled)* + local `references/*_index.md` *(BYOB)* | Public old-vs-current GB standards table and on-demand Word/WPS/Zotero typesetting & section-deletion checklist ship out of the box; per-book headword/section indexes are generated locally when you build your DB. |
+| **Layer 3: Offline Lookup & Preflight** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + [`scripts/manuscript_preflight.py`](./skills/cn-academic-writing/scripts/manuscript_preflight.py) + local `data/books.db` *(BYOB)* | Pure Python stdlib SQLite + CJK-bigram FTS5 CLI returning top 1–3 verbatim snippets with printed/PDF pages, plus a zero-dependency 3-state (`PASS_MECHANICAL` / `REVIEW_REQUIRED` / `FAIL`) deterministic preflight & Zotero OOXML diff checker. |
 
 ### Two Operating Modes
 
-1. **Standalone Mode (zero setup required):** Works immediately after installation with the 5 anti-AI-flavor / rigor guardrails, current GB standards (`GB/T 7714-2015`, `GB/T 15834-2011`, `GB/T 15835-2011`, `GB 3100~3102`, `GB/T 9999.1/.2-2018`), and the 3-section revision format. Strictly refuses to fabricate book citations when `data/books.db` is absent.
+1. **Standalone Mode (zero setup required):** Works immediately after installation with the evidence-to-judgment drafting workflow, 7 anti-AI-flavor / anti-overcompression / rigor guardrails, current GB standards (`GB/T 7714-2015`, `GB/T 15834-2011`, `GB/T 15835-2011`, `GB 3100~3102`, `GB/T 9999.1/.2-2018`), deterministic 3-state preflight (`manuscript_preflight.py`), and the 3-section revision format. Strictly refuses to fabricate book citations when `data/books.db` is absent.
 2. **Full 4-Book Verification Mode (BYOB):** After indexing your own legally obtained copies of the four classic Chinese writing/editing references, the skill automatically invokes `query_books.py` before citing any headword, lecture, or page number:
    - `babai` — *现代汉语八百词（增订本）* (function words & collocations)
-   - `yubing818` — *科技书刊语病剖析：修辞818例* (scientific prose error taxonomy)
+   - `yubing818` — *科技书刊语病剖析：修辞818例* (scientific prose error taxonomy, anti-overcompression & ch. 9/11/12 discourse coherence)
    - `yufaxiuci` — *语法修辞讲话* (foundational grammar, structure & punctuation)
-   - `biaozhun18` — *科技书刊标准化18讲* (scientific publishing standards & principles)
+   - `biaozhun18` — *科技书刊标准化18讲* (macro review/argumentation structure p.56/58/67–69 + scientific publishing standards & principles)
 
 ---
 
 ## Core Guardrails & Delivery Format
 
-- **5 Iron Laws:** (1) Eliminate English passive/nominalization translationese; (2) Strip AI clichés and hyperbolic adjectives; (3) Break stacked `的` modifiers and empty light verbs (`进行/开展/加以`); (4) Audit function words, connectives, and subject ellipsis (`关于/对于`, `从而/进而`, `由于……使……`); (5) **Academic rigor redline** — never strengthen or weaken epistemic claims (`提示` ≠ `证实`), and never alter technical terminology or numeric definitions.
+- **Problem-and-Evidence Drafting & 7 Iron Laws:** (1) Eliminate English passive/nominalization translationese and `边界` calques; (2) Strip AI clichés, PPT buzzwords, and mechanical templates while protecting genuine domain terms; (3) Break stacked `的` modifiers and empty light verbs without rigid sentence-length quotas; (4) Prevent telegraphic overcompression (`苟简`), acronym-character splices, and epistemic scope overreach (distinguish `所检摘要未见报道（待核全文）` from verified full-text absence); (5) Audit function words, connectives, and numeric/multiplier rules (never express decreases as multiples); (6) **Academic rigor redline** — never strengthen or weaken epistemic claims (`提示` ≠ `证实`), and never alter technical terminology or numeric definitions; (7) Title logic and 7-point cross-section consistency checks after structural deletions.
 - **Strict 3-Section Revision Output:**
   1. `### 1. 修改后成稿` — Clean, copy-ready revised text.
   2. `### 2. 逐条修改对照表` — Original | Revised | Rationale (+ verified `《书名》· 词条/讲次 · 第 X 页` only when retrieved from `query_books.py`).
