@@ -20,7 +20,7 @@
 | :--- | :--- | :--- |
 | **第 1 层：超轻量路由** | [`skills/cn-academic-writing/SKILL.md`](./skills/cn-academic-writing/SKILL.md) | 触发边界、问题与证据驱动起草流（含轻量润色分流）、去 AI 味/防苟简/学术严谨度七条铁律、防编造查库协议、固定三段式交付模板。 |
 | **第 2 层：按需速查手册** | [`references/gb_standards_diff.md`](./skills/cn-academic-writing/references/gb_standards_diff.md) + [`references/docx_zotero_typesetting.md`](./skills/cn-academic-writing/references/docx_zotero_typesetting.md)（自带）+ 本地 `references/*_index.md`（BYOB 生成） | 公共现行国标速查表与按需 Word/WPS/Zotero 排版及删章连锁核查手册随仓附带；四书分册目录/词条索引由用户在本地建库时自动生成。 |
-| **第 3 层：离线检索与三态预检** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + [`scripts/manuscript_preflight.py`](./skills/cn-academic-writing/scripts/manuscript_preflight.py) + 本地 `data/books.db`（BYOB 生成） | 纯 Python 标准库 SQLite + 中文二元切词（bigram）FTS5 毫秒级检索，以及零依赖三态（`PASS_MECHANICAL` / `REVIEW_REQUIRED` / `FAIL`）防漂移与 Zotero OOXML 域预检器。 |
+| **第 3 层：离线检索与三态预检** | [`scripts/query_books.py`](./skills/cn-academic-writing/scripts/query_books.py) + [`scripts/manuscript_preflight.py`](./skills/cn-academic-writing/scripts/manuscript_preflight.py) + 本地 `data/books.db`（BYOB 生成） | 纯 Python 标准库 SQLite + 中文二元切词（bigram）FTS5 毫秒级检索，以及零依赖三态（`PASS_MECHANICAL` / `REVIEW_REQUIRED` / `FAIL`）防漂移与 Zotero OOXML 域预检器（覆盖多键组合引文与定位、空格千分位与独立 10 的幂、近似数限定词及 Copy 模式自然句界锁）。 |
 
 ### 两种运行模式
 
@@ -35,11 +35,11 @@
 
 ## 核心铁律与交付格式
 
-- **问题与证据驱动起草 + 七条铁律**：① 严打英文被动、名词化翻译腔与「边界」硬译词；② 清除 AI 套话、PPT 黑话与模板骨架（保护真专业术语）；③ 拆解长定语叠罗汉与虚化动词（不设机械句长配额）；④ 严防语句「苟简」、缩写硬拼与证据越界（严格区分「所检摘要未见报道（待核全文）」与全文核验结果）；⑤ 严查虚词、逻辑连词与「减少禁用倍数」硬规范；⑥ **学术严谨度红线**——绝不擅自改变论断强度（`提示` ≠ `证实`），绝不篡改专业术语与数值口径；⑦ 标题逻辑与整章删改 7 项全文连锁清查。
-- **固定三段式改稿交付**：
+- **问题与证据驱动起草 + 七条铁律**：起草前先执行**输入三层解耦**（拆离科学事实、真值所需实验边界与后台防错禁令，杜绝把审校红线贴进正文），配合七条铁律：① 正面严谨不防御（清除重复免责腔、英文翻译腔与「边界」硬译词，同时保护真值所需否定）；② 按语境清除两代 AI 套话与黑话（豁免学科本义，不搞机械禁词表）；③ 拆解长定语叠罗汉与虚化动词（不设机械句长配额）；④ 严防语句「苟简」、缩写硬拼与证据越界（严分「本研究未测 / 所引研究未见报道 / 该领域仍为空白」及「所检摘要未见报道（待核全文）」）；⑤ 严查虚词、逻辑连词与「减少禁用倍数」硬规范；⑥ **学术严谨度红线**——原稿事实精度、近似数限定（「约」）与引文归属绝对优先于语法/修辞工具书例句；⑦ 标题逻辑与整章删改 7 项全文连锁清查。
+- **固定三段式改稿交付与四层诚实核验**：
   1. `### 1. 修改后成稿`：干净、可直接复制的定稿；
-  2. `### 2. 逐条修改对照表`：原句 ｜ 修改后 ｜ 改动理由与书证（仅在 `query_books.py` 核实到真实原文时附 `《书名》· 词条/讲次 · 第 X 页`）；
-  3. `### 3. 待你拍板的存疑处`：语义歧义、术语统一与论断强度留给作者决策。
+  2. `### 2. 逐条修改对照表`：语义改动逐条列示、同类纯机械格式项表末合并（仅真实争议且经 `query_books.py` 核实到原文时附 `《书名》· 词条/讲次 · 第 X 页`）；
+  3. `### 3. 待你拍板的存疑处与核验状态`：语义歧义、术语统一与论断强度留给作者决策，并逐项分列「机械预检 / 模型自查 / 已实核来源 / 仍待人工确认」四层状态（无真人参与绝不自称「经人工复核」）。
 
 ---
 

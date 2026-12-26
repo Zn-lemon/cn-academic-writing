@@ -13,8 +13,9 @@ from typing import Any
 
 
 def _lines(source: str) -> list[str]:
-    stripped = source.strip("\n") + "\n"
-    return stripped.splitlines(keepends=True)
+    stripped = source.strip("\n")
+    lines = stripped.splitlines(keepends=True)
+    return lines
 
 
 def _md_cell(cell_id: str, source: str) -> dict[str, Any]:
@@ -60,23 +61,37 @@ GPU_NAME = gpu_parts[0]
 GPU_MEM_GB = round(float(gpu_parts[1]) / 1024.0, 1)
 print(f"Active GPU: {GPU_NAME} ({GPU_MEM_GB} GB VRAM)")
 
-from google.colab import drive
+from typing import TypedDict
+
+from google.colab import drive  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
 
 drive.mount("/content/drive", force_remount=False)
 
 # Put your own legally obtained PDFs inside this Google Drive folder.
-DRIVE_DIR = Path(os.environ.get("OCR_DRIVE_DIR", "/content/drive/MyDrive/cn_academic_writing_ocr"))
+DRIVE_DIR = Path(
+    os.environ.get("OCR_DRIVE_DIR", "/content/drive/MyDrive/cn_academic_writing_ocr")
+)
 OUT_DIR = DRIVE_DIR / "ocr_out"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-assert DRIVE_DIR.exists(), f"Missing Drive folder: {DRIVE_DIR} — please create it and upload your PDFs."
+assert DRIVE_DIR.exists(), (
+    f"Missing Drive folder: {DRIVE_DIR} — please create it and upload your PDFs."
+)
 
 TARGET_BOOK_IDS = ["yubing818", "biaozhun18", "yufaxiuci", "babai"]
 QA_PROBE_FILE = "sample_qa_awq.json"
 PROGRESS_FILE = "progress.json"
 WORKER_TAG = "all"
 
+
+class BookSpec(TypedDict):
+    book_id: str
+    title: str
+    exact: str
+    keywords: list[str]
+
+
 # Match PDFs flexibly by generic ASCII filename or Chinese title keywords (works with any edition)
-BOOK_SPECS = [
+BOOK_SPECS: list[BookSpec] = [
     {
         "book_id": "yubing818",
         "title": "科技书刊语病剖析：修辞818例",
@@ -108,15 +123,21 @@ print(f"Found {len(drive_pdfs)} PDF(s) in {DRIVE_DIR}:")
 for p in drive_pdfs:
     print(f"  - {p.name} ({p.stat().st_size / (1024**2):.2f} MB)")
 
-BOOK_PATHS = {}
-ACTIVE_SPECS = []
+BOOK_PATHS: dict[str, Path] = {}
+ACTIVE_SPECS: list[BookSpec] = []
 for spec in BOOK_SPECS:
     if spec["book_id"] not in TARGET_BOOK_IDS:
         continue
     exact_path = DRIVE_DIR / spec["exact"]
-    matched = [exact_path] if exact_path.exists() else [
-        p for p in drive_pdfs if any(k.lower() in p.name.lower() for k in spec["keywords"])
-    ]
+    matched = (
+        [exact_path]
+        if exact_path.exists()
+        else [
+            p
+            for p in drive_pdfs
+            if any(k.lower() in p.name.lower() for k in spec["keywords"])
+        ]
+    )
     if matched:
         BOOK_PATHS[spec["book_id"]] = matched[0]
         ACTIVE_SPECS.append(spec)
@@ -139,7 +160,8 @@ import importlib.util
 import subprocess
 import sys
 
-def pip_install(args, allow_fail=False):
+
+def pip_install(args: list[str], allow_fail: bool = False) -> bool:
     cmd = [sys.executable, "-m", "pip", "install", "-q", *args]
     print("Running:", " ".join(cmd))
     res = subprocess.run(cmd, check=False)
@@ -147,15 +169,17 @@ def pip_install(args, allow_fail=False):
         raise RuntimeError(f"pip failed with exit code {res.returncode}: {args}")
     return res.returncode == 0
 
+
 pip_install(["-U", "pymupdf", "pillow", "qwen-vl-utils", "tqdm"])
 
 USE_VLLM = False
 if importlib.util.find_spec("vllm") is not None:
     try:
-        import vllm
+        import vllm  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+
         USE_VLLM = True
         print(f"Existing vLLM found: {vllm.__version__}")
-    except Exception as exc:
+    except (ImportError, OSError, RuntimeError) as exc:
         print(f"Existing vLLM import failed ({exc}); will try Transformers fallback.")
 else:
     ok = pip_install(["--only-binary=:all:", "vllm>=0.7.3,<0.12.0"], allow_fail=True)
@@ -163,19 +187,26 @@ else:
         ok = pip_install(["--prefer-binary", "vllm"], allow_fail=True)
     if ok:
         try:
-            import vllm
+            import vllm  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+
             USE_VLLM = True
             print(f"vLLM installed cleanly: {vllm.__version__}")
-        except Exception as exc:
-            print(f"vLLM import failed after install ({exc}); falling back to Transformers + SDPA.")
+        except (ImportError, OSError, RuntimeError) as exc:
+            print(
+                f"vLLM import failed after install ({exc}); falling back to Transformers + SDPA."
+            )
 
 # Import torch/transformers/pymupdf AFTER pip install to prevent stale in-memory torch conflicts
-import pymupdf
-import torch
-import transformers
+import pymupdf  # type: ignore[import-not-found]
+import torch  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+import transformers  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
 
-assert torch.cuda.is_available(), "torch.cuda.is_available() returned False after install!"
-print(f"pymupdf={pymupdf.__version__}, transformers={transformers.__version__}, torch={torch.__version__}, USE_VLLM={USE_VLLM}")
+assert torch.cuda.is_available(), (
+    "torch.cuda.is_available() returned False after install!"
+)
+print(
+    f"pymupdf={pymupdf.__version__}, transformers={transformers.__version__}, torch={torch.__version__}, USE_VLLM={USE_VLLM}"
+)
 """
 
 CELL_3_PROMPTS = r"""
@@ -237,14 +268,27 @@ import os
 import re
 import time
 from pathlib import Path
+from typing import Any, TypedDict
 
-import numpy as np
-import pymupdf
-from PIL import Image
-from transformers import AutoProcessor
+import numpy as np  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+import pymupdf  # type: ignore[import-not-found]
+from PIL import Image  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+from transformers import AutoProcessor  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
 
 
-def render_page(doc: pymupdf.Document, page_index: int, dpi: int = RENDER_DPI, max_side: int = MAX_IMAGE_SIDE) -> Image.Image:
+class BookProgress(TypedDict):
+    title: str
+    done: int
+    total: int
+    flagged: int
+
+
+def render_page(
+    doc: Any,
+    page_index: int,
+    dpi: int = RENDER_DPI,
+    max_side: int = MAX_IMAGE_SIDE,
+) -> Any:
     page = doc.load_page(page_index)
     zoom = dpi / 72.0
     mat = pymupdf.Matrix(zoom, zoom)
@@ -254,11 +298,13 @@ def render_page(doc: pymupdf.Document, page_index: int, dpi: int = RENDER_DPI, m
     longest = max(w, h)
     if longest > max_side:
         scale = max_side / float(longest)
-        img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+        img = img.resize(
+            (max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS
+        )
     return img
 
 
-def is_blank_image(img: Image.Image, std_thresh: float = 3.0) -> bool:
+def is_blank_image(img: Any, std_thresh: float = 3.0) -> bool:
     arr = np.asarray(img.convert("L"), dtype=np.float32)
     return float(arr.std()) < std_thresh
 
@@ -329,7 +375,7 @@ def append_records_sync(jsonl_path: Path, records: list[dict]) -> None:
         os.fsync(fout.fileno())
 
 
-BOOK_PAGE_COUNTS = {}
+BOOK_PAGE_COUNTS: dict[str, int] = {}
 TOTAL_ALL_PAGES = 0
 for spec in ACTIVE_SPECS:
     bid = spec["book_id"]
@@ -340,12 +386,12 @@ print("Total PDF pages queued:", TOTAL_ALL_PAGES, BOOK_PAGE_COUNTS)
 
 ACTIVE_MODEL_ID = MODEL_ID
 ENGINE = "transformers"
-llm = None
-model = None
+llm: Any = None
+model: Any = None
 BATCH_SIZE = 6 if GPU_MEM_GB >= 35 else 3
 
 if USE_VLLM:
-    from vllm import LLM
+    from vllm import LLM  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
 
     # Primary: AWQ 4-bit (dtype="auto" is mandatory for AWQ kernels)
     vllm_candidates = [
@@ -355,7 +401,9 @@ if USE_VLLM:
     for cand_model, cand_dtype, cand_batch in vllm_candidates:
         try:
             max_model_len = 6144
-            print(f"Initializing vLLM engine: model={cand_model}, dtype={cand_dtype}, max_model_len={max_model_len}...")
+            print(
+                f"Initializing vLLM engine: model={cand_model}, dtype={cand_dtype}, max_model_len={max_model_len}..."
+            )
             llm = LLM(
                 model=cand_model,
                 dtype=cand_dtype,
@@ -367,9 +415,11 @@ if USE_VLLM:
             ACTIVE_MODEL_ID = cand_model
             ENGINE = "vllm"
             BATCH_SIZE = cand_batch
-            print(f"vLLM ready! ACTIVE_MODEL_ID={ACTIVE_MODEL_ID}, BATCH_SIZE={BATCH_SIZE}")
+            print(
+                f"vLLM ready! ACTIVE_MODEL_ID={ACTIVE_MODEL_ID}, BATCH_SIZE={BATCH_SIZE}"
+            )
             break
-        except Exception as exc:
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
             print(f"vLLM init failed for {cand_model} ({exc}).")
             llm = None
             torch.cuda.empty_cache()
@@ -377,7 +427,9 @@ if USE_VLLM:
 processor = AutoProcessor.from_pretrained(ACTIVE_MODEL_ID, trust_remote_code=True)
 
 if ENGINE != "vllm":
-    from transformers import Qwen2_5_VLForConditionalGeneration
+    from transformers import (  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+        Qwen2_5_VLForConditionalGeneration,
+    )
 
     ACTIVE_MODEL_ID = FALLBACK_MODEL_ID
     processor = AutoProcessor.from_pretrained(ACTIVE_MODEL_ID, trust_remote_code=True)
@@ -391,7 +443,9 @@ if ENGINE != "vllm":
     model.eval()
     processor.tokenizer.padding_side = "left"
     BATCH_SIZE = 6 if GPU_MEM_GB >= 35 else 3
-    print(f"Transformers ready! ACTIVE_MODEL_ID={ACTIVE_MODEL_ID}, BATCH_SIZE={BATCH_SIZE}")
+    print(
+        f"Transformers ready! ACTIVE_MODEL_ID={ACTIVE_MODEL_ID}, BATCH_SIZE={BATCH_SIZE}"
+    )
 
 
 def build_prompt_text(user_prompt: str) -> str:
@@ -411,12 +465,14 @@ def build_prompt_text(user_prompt: str) -> str:
 
 
 def infer_mixed_batch(
-    images: list[Image.Image], prompt_texts: list[str], rep_penalty: float = 1.05
+    images: list[Any], prompt_texts: list[str], rep_penalty: float = 1.05
 ) -> list[str]:
     if not images:
         return []
     if ENGINE == "vllm":
-        from vllm import SamplingParams
+        from vllm import SamplingParams  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+
+        assert llm is not None
 
         sampling = SamplingParams(
             temperature=0.0,
@@ -444,7 +500,7 @@ def infer_mixed_batch(
             repetition_penalty=rep_penalty,
         )
     trimmed = [
-        out_ids[len(in_ids):]
+        out_ids[len(in_ids) :]
         for in_ids, out_ids in zip(inputs["input_ids"], generated)
     ]
     decoded = processor.batch_decode(
@@ -453,14 +509,18 @@ def infer_mixed_batch(
     return [strip_wrapping_fence(t) for t in decoded]
 
 
-def infer_batch(images: list[Image.Image], prompt_text: str, rep_penalty: float = 1.05) -> list[str]:
-    return infer_mixed_batch(images, [prompt_text] * len(images), rep_penalty=rep_penalty)
+def infer_batch(
+    images: list[Any], prompt_text: str, rep_penalty: float = 1.05
+) -> list[str]:
+    return infer_mixed_batch(
+        images, [prompt_text] * len(images), rep_penalty=rep_penalty
+    )
 
 
 # === Immediate micro-QA probe (samples up to 1 body page per queued book) ===
-probe_imgs = []
-probe_prompts = []
-probe_meta = []
+probe_imgs: list[Any] = []
+probe_prompts: list[str] = []
+probe_meta: list[tuple[str, int]] = []
 for spec in ACTIVE_SPECS:
     bid = spec["book_id"]
     target_p = min(50, max(1, BOOK_PAGE_COUNTS[bid] // 2))
@@ -475,7 +535,8 @@ t_probe = time.time()
 probe_texts = infer_mixed_batch(probe_imgs, probe_prompts, rep_penalty=1.05)
 probe_elapsed = round(time.time() - t_probe, 2)
 
-probe_payload = {
+probe_samples: dict[str, dict[str, Any]] = {}
+probe_payload: dict[str, Any] = {
     "model": ACTIVE_MODEL_ID,
     "engine": ENGINE,
     "gpu": GPU_NAME,
@@ -483,11 +544,11 @@ probe_payload = {
     "batch_size": BATCH_SIZE,
     "max_image_side": MAX_IMAGE_SIDE,
     "probe_elapsed_sec": probe_elapsed,
-    "samples": {},
+    "samples": probe_samples,
     "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
 }
 for (bid, pnum), txt in zip(probe_meta, probe_texts):
-    probe_payload["samples"][bid] = {"pdf_page": pnum, "text": txt}
+    probe_samples[bid] = {"pdf_page": pnum, "text": txt}
     jsonl_path = OUT_DIR / f"{bid}.jsonl"
     existing = load_done_pages(jsonl_path)
     if pnum not in existing:
@@ -511,14 +572,19 @@ print(f"Micro-QA probe complete in {probe_elapsed}s -> {OUT_DIR / QA_PROBE_FILE}
 # === Main resumable OCR loop ===
 run_start = time.time()
 session_pages_done = 0
-per_book_progress = {}
+per_book_progress: dict[str, BookProgress] = {}
 
 for spec in ACTIVE_SPECS:
     bid = spec["book_id"]
     total = BOOK_PAGE_COUNTS[bid]
     jsonl_path = OUT_DIR / f"{bid}.jsonl"
     done_pages = load_done_pages(jsonl_path)
-    per_book_progress[bid] = {"title": spec["title"], "done": len(done_pages), "total": total, "flagged": 0}
+    per_book_progress[bid] = {
+        "title": spec["title"],
+        "done": len(done_pages),
+        "total": total,
+        "flagged": 0,
+    }
 
 for spec in ACTIVE_SPECS:
     bid = spec["book_id"]
@@ -591,23 +657,25 @@ for spec in ACTIVE_SPECS:
             remaining_all = max(0, TOTAL_ALL_PAGES - total_done)
             eta_min = (remaining_all / rate / 60.0) if rate > 0 else None
 
-            write_progress({
-                "status": "running",
-                "engine": ENGINE,
-                "model": ACTIVE_MODEL_ID,
-                "gpu": GPU_NAME,
-                "gpu_mem_gb": GPU_MEM_GB,
-                "batch_size": BATCH_SIZE,
-                "max_image_side": MAX_IMAGE_SIDE,
-                "current_book": bid,
-                "total_done": total_done,
-                "total_pages": TOTAL_ALL_PAGES,
-                "elapsed_sec": round(elapsed, 1),
-                "pages_per_sec": round(rate, 3),
-                "eta_min": round(eta_min, 1) if eta_min is not None else None,
-                "books": per_book_progress,
-                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            })
+            write_progress(
+                {
+                    "status": "running",
+                    "engine": ENGINE,
+                    "model": ACTIVE_MODEL_ID,
+                    "gpu": GPU_NAME,
+                    "gpu_mem_gb": GPU_MEM_GB,
+                    "batch_size": BATCH_SIZE,
+                    "max_image_side": MAX_IMAGE_SIDE,
+                    "current_book": bid,
+                    "total_done": total_done,
+                    "total_pages": TOTAL_ALL_PAGES,
+                    "elapsed_sec": round(elapsed, 1),
+                    "pages_per_sec": round(rate, 3),
+                    "eta_min": round(eta_min, 1) if eta_min is not None else None,
+                    "books": per_book_progress,
+                    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                }
+            )
 
             print(
                 f"[{bid}] Batch {b_idx + 1}/{num_batches} | "
@@ -621,30 +689,29 @@ print("\nAll OCR loops finished! Proceeding to QA & packaging cell.")
 
 CELL_5_QA_BUNDLE_DISCONNECT = r"""
 # Cell 5: Generate QA report, bundle zip, write DONE.json, flush Drive, and disconnect runtime
-import json
-import os
-import time
 import zipfile
 
-qa = {
+qa_books: dict[str, dict[str, Any]] = {}
+qa: dict[str, Any] = {
     "model": ACTIVE_MODEL_ID,
     "engine": ENGINE,
     "gpu": GPU_NAME,
     "total_expected": TOTAL_ALL_PAGES,
     "total_unique_pages": 0,
-    "books": {},
+    "books": qa_books,
     "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
 }
 
-manifest = {"books": []}
+manifest_books: list[dict[str, Any]] = []
+manifest: dict[str, Any] = {"books": manifest_books}
 all_complete = True
-clean_paths = {}
+clean_paths: dict[str, Path] = {}
 
 for spec in ACTIVE_SPECS:
     bid = spec["book_id"]
     expected = BOOK_PAGE_COUNTS[bid]
     jsonl_path = OUT_DIR / f"{bid}.jsonl"
-    by_page = {}
+    by_page: dict[int, dict[str, Any]] = {}
     if jsonl_path.exists():
         with jsonl_path.open("r", encoding="utf-8", errors="ignore") as f:
             for line in f:
@@ -672,14 +739,16 @@ for spec in ACTIVE_SPECS:
     missing_pages = [p for p in range(1, expected + 1) if p not in by_page]
     blank_pages = [p for p, r in sorted(by_page.items()) if r.get("blank")]
     flagged_pages = [p for p, r in sorted(by_page.items()) if r.get("flagged")]
-    non_blank_chars = [int(r.get("chars", 0)) for r in by_page.values() if not r.get("blank")]
+    non_blank_chars = [
+        int(r.get("chars", 0)) for r in by_page.values() if not r.get("blank")
+    ]
     avg_chars = round(sum(non_blank_chars) / max(1, len(non_blank_chars)), 1)
 
     if missing_pages:
         all_complete = False
 
     qa["total_unique_pages"] += len(by_page)
-    qa["books"][bid] = {
+    qa_books[bid] = {
         "title": spec["title"],
         "source_pdf": BOOK_PATHS[bid].name,
         "expected_pages": expected,
@@ -692,14 +761,16 @@ for spec in ACTIVE_SPECS:
         "flagged_pages": flagged_pages[:50],
         "avg_chars_per_nonblank_page": avg_chars,
     }
-    manifest["books"].append({
-        "book_id": bid,
-        "title": spec["title"],
-        "source_pdf": BOOK_PATHS[bid].name,
-        "jsonl_file": f"{bid}.jsonl",
-        "total_pages": expected,
-        "done_pages": len(by_page),
-    })
+    manifest_books.append(
+        {
+            "book_id": bid,
+            "title": spec["title"],
+            "source_pdf": BOOK_PATHS[bid].name,
+            "jsonl_file": f"{bid}.jsonl",
+            "total_pages": expected,
+            "done_pages": len(by_page),
+        }
+    )
 
 qa_path = OUT_DIR / "qa_report.json"
 atomic_write_json(qa_path, qa)
@@ -708,7 +779,9 @@ manifest_path = OUT_DIR / "manifest.json"
 atomic_write_json(manifest_path, manifest)
 
 zip_path = OUT_DIR / "cn_books_ocr.zip"
-with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+with zipfile.ZipFile(
+    zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+) as zf:
     for bid, path in clean_paths.items():
         zf.write(path, arcname=f"{bid}.jsonl")
     zf.write(manifest_path, arcname="manifest.json")
@@ -737,8 +810,12 @@ progress_final = {
     "total_pages": TOTAL_ALL_PAGES,
     "zip_size_mb": zip_size_mb,
     "books": {
-        bid: {"done": info["done_pages"], "total": info["expected_pages"], "flagged": info["flagged_count"]}
-        for bid, info in qa["books"].items()
+        bid: {
+            "done": info["done_pages"],
+            "total": info["expected_pages"],
+            "flagged": info["flagged_count"],
+        }
+        for bid, info in qa_books.items()
     },
     "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
 }
@@ -746,7 +823,7 @@ atomic_write_json(OUT_DIR / PROGRESS_FILE, progress_final)
 
 print("=== QA SUMMARY ===")
 print(json.dumps(done_payload, ensure_ascii=False, indent=2))
-for bid, info in qa["books"].items():
+for bid, info in qa_books.items():
     print(
         f"  [{bid}] {info['done_pages']}/{info['expected_pages']} "
         f"| blank={info['blank_count']} | flagged={info['flagged_count']} "
@@ -754,16 +831,22 @@ for bid, info in qa["books"].items():
     )
 
 print("\nFlushing Drive filesystem and waiting 25s before releasing GPU runtime...")
-os.sync()
+_sync_fn = getattr(os, "sync", None)
+if callable(_sync_fn):
+    _sync_fn()
 time.sleep(25)
-os.sync()
+if callable(_sync_fn):
+    _sync_fn()
 
 try:
-    from google.colab import runtime
+    from google.colab import runtime  # type: ignore[import-not-found]  # ty: ignore[import-not-found]
+
     print("Calling runtime.unassign() to avoid idle CU burn.")
     runtime.unassign()
-except Exception as exc:
-    print(f"Auto-disconnect skipped ({exc}). Please disconnect runtime manually if needed.")
+except (ImportError, OSError, RuntimeError) as exc:
+    print(
+        f"Auto-disconnect skipped ({exc}). Please disconnect runtime manually if needed."
+    )
 """
 
 

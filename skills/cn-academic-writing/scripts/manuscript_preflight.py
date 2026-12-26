@@ -215,7 +215,12 @@ FIGURE_PANEL_REF_RE = re.compile(
     r"S?\d+(?:\.\d+)?(?:\s*[A-Za-z])?(?![A-Za-z0-9_])"
 )
 
-_NUM_PAT = r"-?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:×|x|\*)\s*10\^?(?:[+-]?\d+|[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]+)|[eE][+-]?\d+)?"
+_EXP_PAT = r"(?:[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^[+-]?\d+)"
+_INT_OR_DEC_PAT = r"-?(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:\.\d+)?"
+_NUM_PAT = (
+    rf"(?:-?10{_EXP_PAT}"
+    rf"|{_INT_OR_DEC_PAT}(?:\s*(?:×|x|\*)\s*10\^?(?:[+-]?\d+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|[eE][+-]?\d+)?)"
+)
 _UNIT_PREFIXED_PAT = (
     r"(?:μ|µ|u|m)?mol(?:\s+photons)?(?:\s*[·\s]\s*m(?:\^-2|⁻²|-2)\s*[·\s]?\s*s(?:\^-1|⁻¹|-1)|/m(?:\^?2|²)/s|/\(m(?:\^?2|²)\s*[·\s\*]\s*s\))"
     r"|(?:μ|µ|u|m|n|p|k)?(?:g|mol)(?:\s*[·\s]\s*(?:g|kg|L|mL)(?:\^-1|⁻¹|-1)|/(?:g|kg|L|mL))(?:\s+(?:FW|DW))?"
@@ -269,22 +274,23 @@ QUANTITY_RE = re.compile(
     r")"
 )
 
-# Standalone comparator + number tokens (e.g., ">= 2,500 articles" vs "> 2,500 articles")
+# Standalone comparator + number tokens (e.g., ">= 2,500 articles" or ">= 2 500 篇")
 COMPARATOR_NUM_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?P<comp>>=|<=|>|<|≥|≤)\s*(?P<num>-?\d+(?:,\d{3})*(?:\.\d+)?)"
+    rf"(?<![A-Za-z0-9_])(?P<comp>>=|<=|>|<|≥|≤)\s*(?P<num>{_NUM_PAT})"
 )
 
 # Standalone statistical / sample-size claims & unitless ± ranges (normalized symmetrically)
+# Scientific-notation P-values MUST precede plain decimals so 'P = 0.5e-3' is never truncated to 'P = 0.5'.
 STAT_CLAIM_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
-    r"[nN]\s*=\s*\d+(?:,\d{3})*"
-    r"|[pP]\s*[<>=≤≥]\s*(?:0?\.\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+|\s*(?:×|x|\*)\s*10\^?(?:[+-]?\d+|[⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹]+)))"
+    r"[nN]\s*=\s*(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d+)"
+    r"|[pP]\s*[<>=≤≥]\s*(?:\d+(?:\.\d+)?(?:[eE][+-]?\d+|\s*(?:×|x|\*)\s*10\^?(?:[+-]?\d+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))|10(?:[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^[+-]?\d+)|0?\.\d+)"
     r"|(?:AUROC|AUC)\s*(?:of\s*)?\d+\.\d+"
     r"|\d+\.\d+\s*(?:SD|SE|SEM|IQR)(?![A-Za-z0-9_])"
     r"|\d+(?:\.\d+)?%\s*CI(?![A-Za-z0-9_])"
     r"|(?:[rR]|R\^?2|R²|OR|HR|RR)\s*=\s*-?\d+(?:\.\d+)?"
     r"|\d+(?:\.\d+)?-year(?![A-Za-z0-9_])"
-    r"|-?\d+(?:,\d{3})*(?:\.\d+)?\s*±\s*\d+(?:,\d{3})*(?:\.\d+)?"
+    r"|-?(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:\.\d+)?\s*±\s*(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:\.\d+)?"
     r")"
 )
 
@@ -294,27 +300,64 @@ DECIMAL_NUM_RE = re.compile(
     r"(?<![A-Za-z0-9_\.])(?:(?<!\d)-)?\d+\.\d+(?![A-Za-z0-9_\.])"
 )
 
-# Citation patterns: LaTeX \cite[...]{k1,k2}, Pandoc [@citekey], bare {citekey},
+# Citation patterns: LaTeX \cite[...]{k1,k2}, Pandoc [@k1; @k2], bare {k1,k2},
 # numeric bracket citations [1] / [1, 2] / [2-4] / ［1］, and EN/ZH narrative + parenthetical author-year.
+CITE_KEY_TOKEN_STR = r"[A-Za-z][A-Za-z0-9_:\-]{1,40}"
+CITE_KEY_TOKEN_RE = re.compile(rf"^{CITE_KEY_TOKEN_STR}$")
 CITE_LATEX_RE = re.compile(
     r"\\(?:no)?(?:foot|text|paren|auto|full|super|smart)?cite[a-z]*\*?"
-    r"(?:\s*\[[^\]]*\])*\s*\{([^}]+)\}"
+    r"((?:\s*\[[^\]]*\])*)\s*\{([^}]+)\}"
+)
+LATEX_MULTIARG_MACRO_RE = re.compile(
+    r"\\(?:d?t?frac|binom|textcolor|colorbox|overset|underset|stackrel|href|"
+    r"multicolumn|multirow|setcounter|addtocounter|(?:re)?newcommand|"
+    r"DeclareMathOperator)\*?(?:\s*\[[^\]]*\])*(?:\s*\{[^{}]*\}){2,3}"
 )
 LATEX_MACRO_BRACE_RE = re.compile(r"\\[A-Za-z@]+\*?(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}")
-CITE_PANDOC_RE = re.compile(r"\[@([A-Za-z][A-Za-z0-9_:\-]{1,40})\]")
-CITE_BRACE_RE = re.compile(r"\{([A-Za-z][A-Za-z0-9_:\-]{1,40})\}")
+CITE_PANDOC_RE = re.compile(rf"\[@({CITE_KEY_TOKEN_STR})\]")
+CITE_PANDOC_BLOCK_RE = re.compile(
+    rf"\[([^\[\]]*(?:(?<=\[)|[\s;\-])@{CITE_KEY_TOKEN_STR}[^\[\]]*)\]"
+)
+CITE_PANDOC_KEY_RE = re.compile(
+    rf"(?:(?<=^)|(?<=[\s;(\[,]))(-?)@({CITE_KEY_TOKEN_STR})"
+)
+CITE_BRACE_RE = re.compile(
+    rf"\{{(\s*{CITE_KEY_TOKEN_STR}(?:\s*[,，;；]\s*{CITE_KEY_TOKEN_STR})*\s*)\}}"
+)
+MALFORMED_BRACE_CITE_RE = re.compile(
+    rf"\{{(\s*{CITE_KEY_TOKEN_STR}\s*[,，;；][^{{}}]{{0,120}})\}}"
+)
+INLINE_CODE_SPAN_RE = re.compile(r"`[^`\n]+`")
+APPROX_NUM_SPAN_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])"
+    rf"({_NUM_PAT})"
+    r"(?:\s*(?:亿|万|千|百))?"
+    rf"(?:\s*(?:[～~\u2013\u2014\-]|至)\s*({_NUM_PAT})(?:\s*(?:亿|万|千|百))?)?"
+    r"(?![0-9_])(?!\.\d)"
+)
+APPROX_PREFIX_RE = re.compile(
+    r"(?:(?<![制契合条节预签邀违履])(?:大约|约莫|约有|约达|约占|约为|约|将近|近乎|近)"
+    r"|[~≈]"
+    r"|(?i:\b(?:approximately|approx\.?|roughly|about|around|nearly|circa|ca\.?)))\s*$"
+)
+APPROX_SUFFIX_RE = re.compile(
+    r"^(?:\s*(?:亿|万|千|百|个|项|篇|例|倍|年|月|日|天|d|h|min|s|%|[a-zA-Zμµ]+)?){0,2}\s*(?:左右|上下|余)"
+)
+APPROX_NON_MEASUREMENT_PREFIX_RE = re.compile(
+    r"(?:第|(?i:\b(?:fig\.?|figure|table|section|sec\.?|chapter|ch\.?|p\.|pp\.|eq\.?|panel)))\s*$"
+)
 CITE_NUMERIC_RE = re.compile(
     r"(?<!\\)[\[\uff3b](\d{1,4}(?:\s*[-,，]\s*\d{1,4})*)[\]\uff3d](?!\s*[\(:])"
 )
 CITE_AUTHOR_YEAR_EN_NARR_RE = re.compile(
     r"\b(?P<a1>[A-Z][A-Za-z\-]{1,30})"
     r"(?:(?P<etal>\s+et\s+al\.)|\s+(?:and|&)\s+(?P<a2>[A-Z][A-Za-z\-]{1,30}))?"
-    r"\s*\(\s*(?P<year>(?:19|20)\d{2}[a-z]?)\s*\)"
+    r"\s*\(\s*(?P<year>(?:19|20)\d{2}[a-z]?)(?:\s*[,:]\s*(?P<loc>[^()]{1,40}))?\s*\)"
 )
 CITE_AUTHOR_YEAR_ZH_NARR_RE = re.compile(
     r"(?P<a1>[\u4e00-\u9fff]{2,4}|[A-Z][A-Za-z\-]{1,30})"
     r"(?:(?P<etal>\s*等)|\s*(?:和|与)\s*(?P<a2>[\u4e00-\u9fff]{2,4}|[A-Z][A-Za-z\-]{1,30}))?"
-    r"\s*[（(]\s*(?P<year>(?:19|20)\d{2}[a-z]?)\s*[）)]"
+    r"\s*[（(]\s*(?P<year>(?:19|20)\d{2}[a-z]?)(?:\s*[,，:：]\s*(?P<loc>[^()（）]{1,40}))?\s*[）)]"
 )
 CITE_PAREN_BLOCK_RE = re.compile(r"[（(]([^()（）]{4,260})[）)]")
 CITE_AUTHOR_YEAR_EN_ITEM_RE = re.compile(
@@ -850,6 +893,18 @@ RTF_SKIP_DESTINATIONS: frozenset[str] = frozenset(
 
 
 @dataclass(frozen=True)
+class CitationGroup:
+    start: int
+    end: int
+    kind: str  # latex | pandoc | brace | numeric | author_year_en | author_year_zh | author_year_paren
+    raw: str
+    items: tuple[
+        tuple[str, str], ...
+    ]  # ((canonical_key, normalized_item_locator), ...)
+    group_locator: str = ""
+
+
+@dataclass(frozen=True)
 class Finding:
     code: str
     severity: str  # "FAIL" or "REVIEW_REQUIRED"
@@ -962,19 +1017,35 @@ def canonicalize_unit(raw_unit: str) -> str:
 
 
 def canonicalize_number(raw_num: str) -> str:
-    """Normalize thousand separators and multiplication sign in numbers."""
-    n = raw_num.replace(",", "").strip()
+    """Normalize thousand separators (comma/space), standalone powers, and multiplication sign."""
+    n = raw_num.replace(",", "").replace("\u00a0", " ").strip()
+    while re.search(r"(\d) (\d{3})(?!\d)", n):
+        n = re.sub(r"(\d) (\d{3})(?!\d)", r"\1\2", n)
     n = re.sub(r"\s*(?:×|x|\*)\s*10\^?", "e", n)
+    m_pow = re.fullmatch(
+        r"(-?)10(?:\^([+-]?\d+)|([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))",
+        n,
+    )
+    if m_pow:
+        sign = m_pow.group(1)
+        exp = (m_pow.group(2) or m_pow.group(3) or "").translate(SUPERSCRIPT_MAP)
+        return f"{sign}1e{exp}"
     n = n.translate(SUPERSCRIPT_MAP)
     return n
 
 
 def canonicalize_stat_claim(raw_stat: str) -> str:
-    """Normalize whitespace, case, commas, and comparator variants in statistical claims."""
-    s = raw_stat.strip()
+    """Normalize whitespace, case, commas/space thousands, powers, and comparator variants in statistical claims."""
+    s = raw_stat.replace("\u00a0", " ").strip()
     s = s.replace("≤", "<=").replace("≥", ">=").replace("²", "^2")
-    s = re.sub(r"(\d),(\d{3})", r"\1\2", s)
+    while re.search(r"(\d)[, ](\d{3})(?!\d)", s):
+        s = re.sub(r"(\d)[, ](\d{3})(?!\d)", r"\1\2", s)
     s = re.sub(r"\s*(?:×|x|\*)\s*10\^?", "e", s)
+    s = re.sub(
+        r"(?<![0-9])10(?:\^([+-]?\d+)|([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))",
+        lambda m: "1e" + (m.group(1) or m.group(2) or "").translate(SUPERSCRIPT_MAP),
+        s,
+    )
     s = s.translate(SUPERSCRIPT_MAP)
     s = re.sub(r"\s*([<>=±]+)\s*", r"\1", s)
     s = re.sub(r"\s+", " ", s).strip().lower()
@@ -1748,44 +1819,126 @@ def _format_author_year_key(
     return f"ay:{author_sig}:{year.strip().lower()}"
 
 
-def extract_citations(text: str) -> list[str]:
-    """Extract citation keys in occurrence order from LaTeX, Pandoc, brace, numeric [n], and author-year."""
-    positioned: list[tuple[int, int, str]] = []
+def _normalize_cite_locator(raw: str) -> str:
+    return re.sub(r"\s+", " ", raw.strip())
+
+
+def extract_citation_groups_with_diagnostics(
+    text: str,
+) -> tuple[list[CitationGroup], list[str]]:
+    """Extract ordered structured citation groups plus any unparsable group snippets."""
+    groups: list[CitationGroup] = []
+    malformed: list[str] = []
 
     def _consume_latex_cite(match: re.Match[str]) -> str:
-        base_pos = match.start()
-        for offset, item in enumerate(match.group(1).split(",")):
-            cleaned = item.strip()
-            if cleaned:
-                positioned.append((base_pos, offset, cleaned))
+        group_loc = _normalize_cite_locator(match.group(1) or "")
+        raw_parts = [p.strip() for p in match.group(2).split(",")]
+        if not raw_parts or any(
+            not p or not CITE_KEY_TOKEN_RE.match(p) for p in raw_parts
+        ):
+            malformed.append(match.group(0))
+            return " " * (match.end() - match.start())
+        items = tuple((p, "") for p in raw_parts)
+        groups.append(
+            CitationGroup(
+                start=match.start(),
+                end=match.end(),
+                kind="latex",
+                raw=match.group(0),
+                items=items,
+                group_locator=group_loc,
+            )
+        )
         return " " * (match.end() - match.start())
 
     masked = CITE_LATEX_RE.sub(_consume_latex_cite, text)
 
-    for _ in range(3):
-        new_masked = LATEX_MACRO_BRACE_RE.sub(
+    for _ in range(6):
+        new_masked = LATEX_MULTIARG_MACRO_RE.sub(
             lambda m: " " * (m.end() - m.start()), masked
+        )
+        new_masked = LATEX_MACRO_BRACE_RE.sub(
+            lambda m: " " * (m.end() - m.start()), new_masked
         )
         if new_masked == masked:
             break
         masked = new_masked
 
-    def _consume_pandoc(match: re.Match[str]) -> str:
-        positioned.append((match.start(), 0, match.group(1)))
+    def _consume_pandoc_block(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        items_list: list[tuple[str, str]] = []
+        block_bad = False
+        for seg in re.split(r"[;；]", inner):
+            seg_clean = seg.strip()
+            if not seg_clean:
+                block_bad = True
+                continue
+            key_matches = list(CITE_PANDOC_KEY_RE.finditer(seg_clean))
+            if len(key_matches) != 1:
+                block_bad = True
+                continue
+            km = key_matches[0]
+            suppress_flag = km.group(1)
+            key = km.group(2)
+            loc_raw = (seg_clean[: km.start()] + " " + seg_clean[km.end() :]).strip()
+            loc_norm = _normalize_cite_locator(
+                f"{suppress_flag} {loc_raw}".strip() if suppress_flag else loc_raw
+            )
+            items_list.append((key, loc_norm))
+        if block_bad or not items_list:
+            malformed.append(match.group(0))
+            return " " * (match.end() - match.start())
+        groups.append(
+            CitationGroup(
+                start=match.start(),
+                end=match.end(),
+                kind="pandoc",
+                raw=match.group(0),
+                items=tuple(items_list),
+            )
+        )
         return " " * (match.end() - match.start())
 
-    masked = CITE_PANDOC_RE.sub(_consume_pandoc, masked)
+    masked = CITE_PANDOC_BLOCK_RE.sub(_consume_pandoc_block, masked)
 
     def _consume_brace(match: re.Match[str]) -> str:
-        positioned.append((match.start(), 0, match.group(1)))
+        inner = match.group(1)
+        items = tuple(
+            (tok.strip(), "") for tok in re.split(r"[,，;；]", inner) if tok.strip()
+        )
+        if items:
+            groups.append(
+                CitationGroup(
+                    start=match.start(),
+                    end=match.end(),
+                    kind="brace",
+                    raw=match.group(0),
+                    items=items,
+                )
+            )
         return " " * (match.end() - match.start())
 
     masked = CITE_BRACE_RE.sub(_consume_brace, masked)
 
+    # Detect malformed brace citation candidates outside inline code spans
+    masked_no_code = INLINE_CODE_SPAN_RE.sub(
+        lambda m: " " * (m.end() - m.start()), masked
+    )
+    for bad_m in MALFORMED_BRACE_CITE_RE.finditer(masked_no_code):
+        malformed.append(bad_m.group(0))
+
     def _consume_numeric(match: re.Match[str]) -> str:
-        base_pos = match.start()
-        for offset, key in enumerate(_expand_numeric_cite_group(match.group(1))):
-            positioned.append((base_pos, offset, key))
+        keys = _expand_numeric_cite_group(match.group(1))
+        if keys:
+            groups.append(
+                CitationGroup(
+                    start=match.start(),
+                    end=match.end(),
+                    kind="numeric",
+                    raw=match.group(0),
+                    items=tuple((k, "") for k in keys),
+                )
+            )
         return " " * (match.end() - match.start())
 
     masked = CITE_NUMERIC_RE.sub(_consume_numeric, masked)
@@ -1797,7 +1950,16 @@ def extract_citations(text: str) -> list[str]:
         key = _format_author_year_key(
             a1, match.group("a2"), match.group("etal"), match.group("year")
         )
-        positioned.append((match.start(), 0, key))
+        loc = _normalize_cite_locator(match.group("loc") or "")
+        groups.append(
+            CitationGroup(
+                start=match.start(),
+                end=match.end(),
+                kind="author_year_en",
+                raw=match.group(0),
+                items=((key, loc),),
+            )
+        )
         return " " * (match.end() - match.start())
 
     masked = CITE_AUTHOR_YEAR_EN_NARR_RE.sub(_consume_ay_en_narr, masked)
@@ -1809,41 +1971,103 @@ def extract_citations(text: str) -> list[str]:
         key = _format_author_year_key(
             a1, match.group("a2"), match.group("etal"), match.group("year")
         )
-        positioned.append((match.start(), 0, key))
+        loc = _normalize_cite_locator(match.group("loc") or "")
+        groups.append(
+            CitationGroup(
+                start=match.start(),
+                end=match.end(),
+                kind="author_year_zh",
+                raw=match.group(0),
+                items=((key, loc),),
+            )
+        )
         return " " * (match.end() - match.start())
 
     masked = CITE_AUTHOR_YEAR_ZH_NARR_RE.sub(_consume_ay_zh_narr, masked)
 
-    # Parenthetical EN & ZH citations: "(Smith & Jones, 2020; Lee et al., 2021)" and "（张三等，2020；李四，2021）"
+    # Parenthetical EN & ZH citations: "(Smith & Jones, 2020, p. 5; Lee et al., 2021)" and "（张三等，2020，第 5 页；李四，2021）"
     for pmatch in CITE_PAREN_BLOCK_RE.finditer(masked):
         inner = pmatch.group(1)
-        base_pos = pmatch.start()
-        offset = 0
+        paren_items: list[tuple[str, str]] = []
         for segment in re.split(r"[;；]", inner):
-            matched_seg = False
-            for im in CITE_AUTHOR_YEAR_EN_ITEM_RE.finditer(segment):
-                a1 = im.group("a1")
-                if a1.lower() in _EN_CITE_STOPWORDS:
-                    continue
-                key = _format_author_year_key(
-                    a1, im.group("a2"), im.group("etal"), im.group("year")
-                )
-                positioned.append((base_pos, offset, key))
-                offset += 1
-                matched_seg = True
-            if not matched_seg:
-                for im in CITE_AUTHOR_YEAR_ZH_ITEM_RE.finditer(segment):
-                    a1 = im.group("a1")
-                    if a1 in _ZH_CITE_STOPWORDS:
-                        continue
+            en_matches = [
+                im
+                for im in CITE_AUTHOR_YEAR_EN_ITEM_RE.finditer(segment)
+                if im.group("a1").lower() not in _EN_CITE_STOPWORDS
+            ]
+            if en_matches:
+                for idx, im in enumerate(en_matches):
                     key = _format_author_year_key(
-                        a1, im.group("a2"), im.group("etal"), im.group("year")
+                        im.group("a1"),
+                        im.group("a2"),
+                        im.group("etal"),
+                        im.group("year"),
                     )
-                    positioned.append((base_pos, offset, key))
-                    offset += 1
+                    pre = segment[: im.start()].strip(" ,，:：") if idx == 0 else ""
+                    nxt = (
+                        en_matches[idx + 1].start()
+                        if idx + 1 < len(en_matches)
+                        else len(segment)
+                    )
+                    suf = segment[im.end() : nxt].strip(" ,，:：")
+                    loc = _normalize_cite_locator(f"{pre} {suf}".strip())
+                    paren_items.append((key, loc))
+                continue
+            zh_matches = [
+                im
+                for im in CITE_AUTHOR_YEAR_ZH_ITEM_RE.finditer(segment)
+                if im.group("a1") not in _ZH_CITE_STOPWORDS
+            ]
+            for idx, im in enumerate(zh_matches):
+                key = _format_author_year_key(
+                    im.group("a1"),
+                    im.group("a2"),
+                    im.group("etal"),
+                    im.group("year"),
+                )
+                pre = segment[: im.start()].strip(" ,，:：") if idx == 0 else ""
+                nxt = (
+                    zh_matches[idx + 1].start()
+                    if idx + 1 < len(zh_matches)
+                    else len(segment)
+                )
+                suf = segment[im.end() : nxt].strip(" ,，:：")
+                loc = _normalize_cite_locator(f"{pre} {suf}".strip())
+                paren_items.append((key, loc))
+        if paren_items:
+            groups.append(
+                CitationGroup(
+                    start=pmatch.start(),
+                    end=pmatch.end(),
+                    kind="author_year_paren",
+                    raw=pmatch.group(0),
+                    items=tuple(paren_items),
+                )
+            )
 
-    positioned.sort(key=lambda item: (item[0], item[1]))
-    return [key for _, _, key in positioned]
+    groups.sort(key=lambda g: (g.start, g.end))
+    return groups, malformed
+
+
+def extract_citation_groups(text: str) -> list[CitationGroup]:
+    """Extract ordered structured citation groups across all supported citation syntaxes."""
+    groups, _ = extract_citation_groups_with_diagnostics(text)
+    return groups
+
+
+def citation_count_summary(groups: list[CitationGroup]) -> dict[str, int]:
+    """Return explicit group, key-occurrence, and unique-key citation counts."""
+    keys = [key for g in groups for key, _ in g.items]
+    return {
+        "groups": len(groups),
+        "key_occurrences": len(keys),
+        "unique_keys": len(set(keys)),
+    }
+
+
+def extract_citations(text: str) -> list[str]:
+    """Extract citation keys in occurrence order from LaTeX, Pandoc, brace, numeric [n], and author-year."""
+    return [key for g in extract_citation_groups(text) for key, _ in g.items]
 
 
 def _extract_entities(text: str) -> list[tuple[str, str]]:
@@ -1883,7 +2107,7 @@ def _extract_tech_identifiers(text: str) -> tuple[list[str], list[str]]:
 
 
 def _mask_citations_for_clause_split(text: str) -> str:
-    """Neutralize commas/conjunctions inside citations so they do not fabricate clauses."""
+    """Neutralize internal punctuation/conjunctions inside citations with identical span length."""
 
     def _neutralize_seps(chunk: str) -> str:
         chunk = (
@@ -1891,10 +2115,19 @@ def _mask_citations_for_clause_split(text: str) -> str:
             .replace("，", " ")
             .replace(";", " ")
             .replace("；", " ")
+            .replace(".", " ")
+            .replace("!", " ")
+            .replace("?", " ")
+            .replace("。", " ")
+            .replace("！", " ")
+            .replace("？", " ")
         )
         return re.sub(r"\band\b", "   ", chunk, flags=re.IGNORECASE)
 
-    out = CITE_NUMERIC_RE.sub(lambda m: _neutralize_seps(m.group(0)), text)
+    out = CITE_LATEX_RE.sub(lambda m: _neutralize_seps(m.group(0)), text)
+    out = CITE_PANDOC_BLOCK_RE.sub(lambda m: _neutralize_seps(m.group(0)), out)
+    out = CITE_BRACE_RE.sub(lambda m: _neutralize_seps(m.group(0)), out)
+    out = CITE_NUMERIC_RE.sub(lambda m: _neutralize_seps(m.group(0)), out)
 
     def _mask_en_narr(m: re.Match[str]) -> str:
         if m.group("a1").lower() in _EN_CITE_STOPWORDS:
@@ -1922,6 +2155,251 @@ def _mask_citations_for_clause_split(text: str) -> str:
         return m.group(0)
 
     return CITE_PAREN_BLOCK_RE.sub(_mask_paren_cite, out)
+
+
+def _split_clauses_raw(text: str) -> list[str]:
+    """Split text into raw clause slices (including bare clause-level 'and') using masked citation boundaries."""
+    if not text.strip():
+        return []
+    masked = _mask_citations_for_clause_split(text)
+    raw_stage1: list[tuple[int, int]] = []
+    pos = 0
+    for m in CLAUSE_SPLIT_RE.finditer(masked):
+        if m.start() > pos and text[pos : m.start()].strip():
+            raw_stage1.append((pos, m.start()))
+        pos = m.end()
+    if pos < len(text) and text[pos:].strip():
+        raw_stage1.append((pos, len(text)))
+    if not raw_stage1:
+        return [text.strip()]
+
+    slices: list[str] = []
+    for s_start, s_end in raw_stage1:
+        sub_masked = masked[s_start:s_end]
+        sub_raw = text[s_start:s_end]
+        and_matches = list(_BARE_AND_RE.finditer(sub_masked))
+        if not and_matches:
+            seg = sub_raw.strip()
+            if seg:
+                slices.append(seg)
+            continue
+        cur = 0
+        for idx, am in enumerate(and_matches):
+            left_m = sub_masked[cur : am.start()].strip()
+            nxt_end = (
+                and_matches[idx + 1].start()
+                if idx + 1 < len(and_matches)
+                else len(sub_masked)
+            )
+            right_win = sub_masked[am.end() : nxt_end].strip()
+            right_rest = sub_masked[am.end() :].strip()
+            left_has_verb = bool(
+                re.search(
+                    r"\b(?:is|are|was|were|be|been|have|has|had|do|does|did|can|could|may|might|will|would|shall|should|"
+                    r"increased|decreased|reduced|elevated|promoted|inhibited|suppressed|induced|activated|regulated|caused|"
+                    r"drove|led|resulted|associated|correlated|showed|exhibited|remained|rose|fell|grew|declined|failed|"
+                    r"lacked|accumulated|expressed|bound|interacted|prevented|protected|enhanced|diminished|improved|impaired)\b",
+                    left_m,
+                    re.IGNORECASE,
+                )
+            )
+            right_has_verb = bool(
+                re.search(
+                    r"\b(?:is|are|was|were|be|been|have|has|had|do|does|did|can|could|may|might|will|would|shall|should|"
+                    r"increased|decreased|reduced|elevated|promoted|inhibited|suppressed|induced|activated|regulated|caused|"
+                    r"drove|led|resulted|associated|correlated|showed|exhibited|remained|rose|fell|grew|declined|failed|"
+                    r"lacked|accumulated|expressed|bound|interacted|prevented|protected|enhanced|diminished|improved|impaired)\b",
+                    right_win,
+                    re.IGNORECASE,
+                )
+            )
+            if (
+                left_m
+                and right_rest
+                and (
+                    (_chunk_has_any_cue(left_m) and _chunk_has_any_cue(right_win))
+                    or (left_has_verb and right_has_verb)
+                )
+            ):
+                seg = sub_raw[cur : am.start()].strip()
+                if seg:
+                    slices.append(seg)
+                cur = am.end()
+        tail = sub_raw[cur:].strip()
+        if tail:
+            slices.append(tail)
+    return slices or [text.strip()]
+
+
+def _extract_approx_numeric_occurrences(
+    text: str,
+) -> list[tuple[tuple[str, ...], bool]]:
+    """Extract ordered (canonical_numeric_sig, has_approx_hedge) occurrences from text."""
+    masked = _mask_citations_for_clause_split(text)
+    for g in extract_citation_groups(text):
+        masked = masked[: g.start] + (" " * (g.end - g.start)) + masked[g.end :]
+    masked = INLINE_CODE_SPAN_RE.sub(lambda m: " " * (m.end() - m.start()), masked)
+
+    occs: list[tuple[tuple[str, ...], bool]] = []
+    for m in APPROX_NUM_SPAN_RE.finditer(masked):
+        prefix_ctx = masked[max(0, m.start() - 24) : m.start()]
+        if APPROX_NON_MEASUREMENT_PREFIX_RE.search(prefix_ctx):
+            continue
+        suffix_ctx = masked[m.end() : min(len(masked), m.end() + 18)]
+        n1 = canonicalize_number(m.group(1))
+        n2 = canonicalize_number(m.group(2)) if m.group(2) else None
+        sig: tuple[str, ...] = (n1, n2) if n2 is not None else (n1,)
+        has_approx = bool(
+            APPROX_PREFIX_RE.search(prefix_ctx) or APPROX_SUFFIX_RE.search(suffix_ctx)
+        )
+        occs.append((sig, has_approx))
+    return occs
+
+
+def _extract_approx_numeric_signatures(
+    text: str,
+) -> dict[tuple[str, ...], Counter[bool]]:
+    """Map aligned numeric signatures to Counter of whether an adjacent approx hedge is present."""
+    out: dict[tuple[str, ...], Counter[bool]] = {}
+    for sig, has_approx in _extract_approx_numeric_occurrences(text):
+        out.setdefault(sig, Counter())[has_approx] += 1
+    return out
+
+
+def _extract_malformed_candidate_keys(snippets: list[str]) -> list[str]:
+    """Recover plausible citation key tokens from unparsable group snippets to separate syntax errors from key deletion."""
+    keys: list[str] = []
+    for raw in snippets:
+        inner = raw
+        if "{" in inner and "}" in inner:
+            inner = inner[inner.find("{") + 1 : inner.rfind("}")]
+        elif inner.startswith("[") and inner.endswith("]"):
+            inner = inner[1:-1]
+        for tok in re.split(r"[,，;；\s]+", inner):
+            cleaned = tok.lstrip("-@").strip()
+            if cleaned and CITE_KEY_TOKEN_RE.match(cleaned):
+                keys.append(cleaned)
+    return keys
+
+
+def _compare_citation_group_lists(
+    b_groups: list[CitationGroup],
+    a_groups: list[CitationGroup],
+    b_malformed: list[str],
+    a_malformed: list[str],
+    *,
+    label: str,
+    line: int,
+    snippet: str,
+    drift_code: str,
+    findings: list[Finding],
+) -> None:
+    """Compare structured citation groups: key/group/locator mismatch -> FAIL; pure intra-group reorder or syntax-only malformed -> REVIEW_REQUIRED."""
+
+    def _norm_kind(kind: str) -> str:
+        if kind in {"author_year_en", "author_year_zh", "author_year_paren"}:
+            return "author_year"
+        return kind
+
+    b_exact = [(_norm_kind(g.kind), g.group_locator, g.items) for g in b_groups]
+    a_exact = [(_norm_kind(g.kind), g.group_locator, g.items) for g in a_groups]
+
+    if b_malformed or a_malformed:
+        findings.append(
+            Finding(
+                code="UNPARSABLE_CITATION_GROUP",
+                severity="REVIEW_REQUIRED",
+                file=label,
+                line=line,
+                detail=(
+                    f"Unparsable multi-key citation syntax detected "
+                    f"(before={b_malformed}; after={a_malformed}); verify attribution manually."
+                ),
+                snippet=snippet,
+            )
+        )
+        # If both sides have identical malformed snippets, still compare the well-formed groups normally
+        # so locator/key drift in parsed groups (e.g. [@k1, p. 5] -> [@k1, p. 8]) is never masked!
+        if b_malformed != a_malformed:
+            b_all = [
+                key for g in b_groups for key, _ in g.items
+            ] + _extract_malformed_candidate_keys(b_malformed)
+            a_all = [
+                key for g in a_groups for key, _ in g.items
+            ] + _extract_malformed_candidate_keys(a_malformed)
+            b_by_keys = Counter(tuple(sorted(k for k, _ in g.items)) for g in b_groups)
+            a_by_keys = Counter(tuple(sorted(k for k, _ in g.items)) for g in a_groups)
+            shared_keys = set(b_by_keys) & set(a_by_keys)
+            parsed_locator_drift = any(
+                Counter(
+                    (_norm_kind(g.kind), g.group_locator, g.items)
+                    for g in b_groups
+                    if tuple(sorted(k for k, _ in g.items)) == sk
+                )
+                != Counter(
+                    (_norm_kind(g.kind), g.group_locator, g.items)
+                    for g in a_groups
+                    if tuple(sorted(k for k, _ in g.items)) == sk
+                )
+                for sk in shared_keys
+            )
+            if Counter(b_all) == Counter(a_all) and not parsed_locator_drift:
+                return
+
+    if b_exact == a_exact:
+        return
+
+    pure_intra_reorder = (
+        len(b_groups) == len(a_groups)
+        and len(b_groups) > 0
+        and all(
+            _norm_kind(bg.kind) == _norm_kind(ag.kind)
+            and _norm_kind(bg.kind)
+            in {"brace", "latex", "pandoc", "author_year", "numeric"}
+            and bg.group_locator == ag.group_locator
+            and Counter(bg.items) == Counter(ag.items)
+            for bg, ag in zip(b_groups, a_groups)
+        )
+    )
+    if pure_intra_reorder:
+        reordered = [
+            (
+                [k for k, _ in bg.items],
+                [k for k, _ in ag.items],
+            )
+            for bg, ag in zip(b_groups, a_groups)
+            if bg.items != ag.items
+        ]
+        findings.append(
+            Finding(
+                code="CITATION_GROUP_ORDER_SHIFT",
+                severity="REVIEW_REQUIRED",
+                file=label,
+                line=line,
+                detail=(
+                    f"Intra-group citation key order changed with identical key set and locators: "
+                    f"{reordered}; verify ordering contract."
+                ),
+                snippet=snippet,
+            )
+        )
+        return
+
+    b_flat = [key for g in b_groups for key, _ in g.items]
+    a_flat = [key for g in a_groups for key, _ in g.items]
+    findings.append(
+        Finding(
+            code=drift_code,
+            severity="FAIL",
+            file=label,
+            line=line,
+            detail=(
+                f"Citation attribution, key set, locator, or group sequence changed. "
+                f"Before={b_flat} (groups={len(b_groups)}); After={a_flat} (groups={len(a_groups)})."
+            ),
+            snippet=snippet,
+        )
+    )
 
 
 def _chunk_has_any_cue(chunk: str) -> bool:
@@ -2284,31 +2762,81 @@ def _normalize_boundary_tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]", clean)
 
 
-def _split_sentences(text: str) -> list[tuple[int, str]]:
-    """Split text into (line_no, sentence) pairs without breaking abbreviations or decimals."""
-    sentences: list[tuple[int, str]] = []
+def _split_text_units(text: str, *, include_semicolons: bool) -> list[tuple[int, str]]:
+    """Split text into (line_no, unit) pairs after masking citation-internal punctuation."""
+    units: list[tuple[int, str]] = []
+    zh_boundary_re = (
+        re.compile(r"(?<=[。！？；])\s*")
+        if include_semicolons
+        else re.compile(r"(?<=[。！？])\s*")
+    )
+    en_boundary_re = (
+        re.compile(r"(?<=[.!?;])\s+")
+        if include_semicolons
+        else re.compile(r"(?<=[.!?])\s+")
+    )
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if not line:
             continue
-        zh_parts = re.split(r"(?<=[。！？；])\s*", line)
-        for part in zh_parts:
-            part = part.strip()
-            if not part:
+        masked_line = _mask_citations_for_clause_split(line)
+        zh_spans: list[tuple[int, int]] = []
+        pos = 0
+        for m in zh_boundary_re.finditer(masked_line):
+            if m.start() > pos:
+                zh_spans.append((pos, m.start()))
+            pos = m.end()
+        if pos < len(line):
+            zh_spans.append((pos, len(line)))
+
+        for s_start, s_end in zh_spans:
+            orig_part = line[s_start:s_end].strip()
+            if not orig_part:
                 continue
-            tokens = re.split(r"(?<=[.!?;])\s+", part)
-            buf = ""
-            for tok in tokens:
-                if not buf:
-                    buf = tok
-                elif ABBREV_END_RE.search(buf):
-                    buf = f"{buf} {tok}"
+            # Compute trimmed slice offsets so masked_part aligns 1:1 with orig_part
+            lead_ws = len(line[s_start:s_end]) - len(line[s_start:s_end].lstrip())
+            p_start = s_start + lead_ws
+            p_end = p_start + len(orig_part)
+            masked_part = masked_line[p_start:p_end]
+
+            en_spans: list[tuple[int, int]] = []
+            epos = 0
+            for m in en_boundary_re.finditer(masked_part):
+                if m.start() > epos:
+                    en_spans.append((epos, m.start()))
+                epos = m.end()
+            if epos < len(orig_part):
+                en_spans.append((epos, len(orig_part)))
+
+            buf_start: int | None = None
+            buf_end: int = 0
+            for t_start, t_end in en_spans:
+                if buf_start is None:
+                    buf_start = t_start
+                    buf_end = t_end
+                elif ABBREV_END_RE.search(masked_part[buf_start:buf_end]):
+                    buf_end = t_end
                 else:
-                    sentences.append((line_no, buf))
-                    buf = tok
-            if buf:
-                sentences.append((line_no, buf))
-    return sentences
+                    piece = orig_part[buf_start:buf_end].strip()
+                    if piece:
+                        units.append((line_no, piece))
+                    buf_start = t_start
+                    buf_end = t_end
+            if buf_start is not None:
+                piece = orig_part[buf_start:buf_end].strip()
+                if piece:
+                    units.append((line_no, piece))
+    return units
+
+
+def _split_natural_sentences(text: str) -> list[tuple[int, str]]:
+    """Split text strictly on natural sentence terminators (。！？ / .!?), excluding semicolons."""
+    return _split_text_units(text, include_semicolons=False)
+
+
+def _split_sentences(text: str) -> list[tuple[int, str]]:
+    """Split text into semicolon-aware alignment segments without breaking citations or decimals."""
+    return _split_text_units(text, include_semicolons=True)
 
 
 def audit_manuscript(path: Path) -> dict[str, Any]:
@@ -2370,7 +2898,22 @@ def audit_manuscript(path: Path) -> dict[str, Any]:
             )
 
     quantities = extract_quantities(text)
-    citations = extract_citations(text)
+    citation_groups, malformed_cites = extract_citation_groups_with_diagnostics(text)
+    cite_counts = citation_count_summary(citation_groups)
+    citations = [key for g in citation_groups for key, _ in g.items]
+    nat_sentences = _split_natural_sentences(text)
+    clause_segments = _split_sentences(text)
+    if malformed_cites:
+        findings.append(
+            Finding(
+                code="UNPARSABLE_CITATION_GROUP",
+                severity="REVIEW_REQUIRED",
+                file=file_label,
+                line=0,
+                detail=f"Unparsable multi-key citation syntax detected: {malformed_cites}.",
+                snippet=malformed_cites[0][:140],
+            )
+        )
 
     irradiance_scales = {u.split()[0] for _, _, _, u in quantities if "m^-2 s^-1" in u}
     if "mmol" in irradiance_scales and "μmol" in irradiance_scales:
@@ -2469,7 +3012,12 @@ def audit_manuscript(path: Path) -> dict[str, Any]:
         "status": legacy_status,
         "mechanical_scope_note": MECHANICAL_SCOPE_NOTE,
         "quantities_detected": len(quantities),
-        "citations_detected": len(citations),
+        "citations_detected": cite_counts["key_occurrences"],
+        "citation_groups_detected": cite_counts["groups"],
+        "citation_key_occurrences_detected": cite_counts["key_occurrences"],
+        "citation_unique_keys_detected": cite_counts["unique_keys"],
+        "natural_sentences_detected": len(nat_sentences),
+        "clause_segments_detected": len(clause_segments),
         "zotero_fields_detected": zotero_fields_detected,
         "zotero_bibl_detected": zotero_bibl_detected,
         "zotero_pref_detected": zotero_pref_detected,
@@ -2527,16 +3075,271 @@ def _check_pair_invariants(
                 )
             )
 
-        b_c_seq = extract_citations(b_text)
-        a_c_seq = extract_citations(a_text)
-        if b_c_seq != a_c_seq:
+        b_c_groups, b_c_bad = extract_citation_groups_with_diagnostics(b_text)
+        a_c_groups, a_c_bad = extract_citation_groups_with_diagnostics(a_text)
+        before_count = len(findings)
+        _compare_citation_group_lists(
+            b_c_groups,
+            a_c_groups,
+            b_c_bad,
+            a_c_bad,
+            label=label,
+            line=a_line,
+            snippet=a_text[:140],
+            drift_code="INVARIANT_SENTENCE_CITATION_DRIFT",
+            findings=findings,
+        )
+        has_hard_cite_fail = any(f.severity == "FAIL" for f in findings[before_count:])
+        # Always check content-aligned cross-clause citation attribution unless already hard-failed
+        # (intra-group reorder REVIEW_REQUIRED must NEVER short-circuit cross-clause attribution checks).
+        if not has_hard_cite_fail and (b_c_groups or a_c_groups):
+            b_raw_cl = _split_clauses_raw(b_text)
+            a_raw_cl = _split_clauses_raw(a_text)
+            if len(b_raw_cl) >= 2 and len(a_raw_cl) >= 2:
+                b_cl_cites = [Counter(extract_citations(c)) for c in b_raw_cl]
+                a_cl_cites = [Counter(extract_citations(c)) for c in a_raw_cl]
+
+                def _strip_cites_for_shingles(clause: str) -> str:
+                    out = clause
+                    for cg in reversed(extract_citation_groups(clause)):
+                        out = out[: cg.start] + " " + out[cg.end :]
+                    return out
+
+                b_clean_cl = [_strip_cites_for_shingles(c) for c in b_raw_cl]
+                a_clean_cl = [_strip_cites_for_shingles(c) for c in a_raw_cl]
+                b_shingles = [
+                    _clause_content_shingles(c, "negation") for c in b_clean_cl
+                ]
+                a_shingles = [
+                    _clause_content_shingles(c, "negation") for c in a_clean_cl
+                ]
+
+                def _cl_sim(bi: int, ai: int) -> float:
+                    if b_clean_cl[bi].strip() == a_clean_cl[ai].strip():
+                        return 1.0
+                    return _jaccard(b_shingles[bi], a_shingles[ai])
+
+                clause_jump_detected = False
+                if len(b_raw_cl) == len(a_raw_cl):
+                    # Strict 1-to-1 greedy alignment on citation-stripped clauses (tie-break by position)
+                    n_cl = len(b_raw_cl)
+                    pairs = sorted(
+                        (
+                            (
+                                _cl_sim(bi, ai),
+                                1 if bi == ai else 0,
+                                -abs(bi - ai),
+                                bi,
+                                ai,
+                            )
+                            for bi in range(n_cl)
+                            for ai in range(n_cl)
+                        ),
+                        reverse=True,
+                    )
+                    used_b: set[int] = set()
+                    used_a: set[int] = set()
+                    mapping: dict[int, tuple[int, float]] = {}
+                    for sim, _, _, bi, ai in pairs:
+                        if bi in used_b or ai in used_a:
+                            continue
+                        used_b.add(bi)
+                        used_a.add(ai)
+                        mapping[bi] = (ai, sim)
+                    for bi, (ai, sim) in mapping.items():
+                        if (
+                            (b_cl_cites[bi] or a_cl_cites[ai])
+                            and sim >= 0.35
+                            and b_cl_cites[bi] != a_cl_cites[ai]
+                        ):
+                            clause_jump_detected = True
+                            break
+                elif len(a_raw_cl) > len(b_raw_cl):
+                    # Clause split: each after-clause belongs strictly to its SINGLE primary before-clause
+                    agg_a_by_b: dict[int, Counter[str]] = {
+                        bi: Counter() for bi in range(len(b_raw_cl))
+                    }
+                    owner_best_sim: dict[int, float] = {
+                        bi: 0.0 for bi in range(len(b_raw_cl))
+                    }
+                    for ai in range(len(a_raw_cl)):
+                        best_bi = max(
+                            range(len(b_raw_cl)),
+                            key=lambda bi: (
+                                _cl_sim(bi, ai),
+                                -abs(
+                                    bi / max(1, len(b_raw_cl))
+                                    - ai / max(1, len(a_raw_cl))
+                                ),
+                            ),
+                        )
+                        sim = _cl_sim(best_bi, ai)
+                        if sim >= 0.25:
+                            agg_a_by_b[best_bi].update(a_cl_cites[ai])
+                            owner_best_sim[best_bi] = max(owner_best_sim[best_bi], sim)
+                    for bi, b_cnt in enumerate(b_cl_cites):
+                        if (
+                            (b_cnt or agg_a_by_b[bi])
+                            and owner_best_sim[bi] >= 0.35
+                            and agg_a_by_b[bi] != b_cnt
+                        ):
+                            clause_jump_detected = True
+                            break
+                else:
+                    # Clause merge: each before-clause belongs strictly to its single primary after-clause
+                    agg_b_by_a: dict[int, Counter[str]] = {
+                        ai: Counter() for ai in range(len(a_raw_cl))
+                    }
+                    owner_best_sim_a: dict[int, float] = {
+                        ai: 0.0 for ai in range(len(a_raw_cl))
+                    }
+                    for bi in range(len(b_raw_cl)):
+                        best_ai = max(
+                            range(len(a_raw_cl)),
+                            key=lambda ai: (
+                                _cl_sim(bi, ai),
+                                -abs(
+                                    bi / max(1, len(b_raw_cl))
+                                    - ai / max(1, len(a_raw_cl))
+                                ),
+                            ),
+                        )
+                        sim = _cl_sim(bi, best_ai)
+                        if sim >= 0.25:
+                            agg_b_by_a[best_ai].update(b_cl_cites[bi])
+                            owner_best_sim_a[best_ai] = max(
+                                owner_best_sim_a[best_ai], sim
+                            )
+                    for ai, a_cnt in enumerate(a_cl_cites):
+                        if (
+                            (a_cnt or agg_b_by_a[ai])
+                            and owner_best_sim_a[ai] >= 0.35
+                            and agg_b_by_a[ai] != a_cnt
+                        ):
+                            clause_jump_detected = True
+                            break
+
+                if clause_jump_detected:
+                    findings.append(
+                        Finding(
+                            code="INVARIANT_SENTENCE_CITATION_DRIFT",
+                            severity="FAIL",
+                            file=label,
+                            line=a_line,
+                            detail=(
+                                f"Citation attribution shifted across content-aligned clauses within sentence: "
+                                f"before={[dict(c) for c in b_cl_cites]}; after={[dict(c) for c in a_cl_cites]}."
+                            ),
+                            snippet=a_text[:140],
+                        )
+                    )
+
+    # 1b. Approximate numeric qualifier lock ('约' / '~' / 'approximately' / 'ca.') on aligned numbers
+    # Checks both multiset count changes AND per-clause / per-occurrence swap on identical repeated numbers.
+    if b_text and a_text:
+        b_approx = _extract_approx_numeric_signatures(b_text)
+        a_approx = _extract_approx_numeric_signatures(a_text)
+        approx_shifts: list[str] = []
+        for sig in sorted(set(b_approx) & set(a_approx)):
+            if (
+                sum(b_approx[sig].values()) == sum(a_approx[sig].values())
+                and b_approx[sig] != a_approx[sig]
+            ):
+                approx_shifts.append(
+                    f"{'–'.join(sig)} (approx {dict(b_approx[sig])}->{dict(a_approx[sig])})"
+                )
+        if not approx_shifts:
+            # Check clause-aligned binding for repeated equal numbers (e.g., 甲组约37%, 乙组37% -> 甲组37%, 乙组约37%)
+            b_raw_cl_a = _split_clauses_raw(b_text)
+            a_raw_cl_a = _split_clauses_raw(a_text)
+            if len(b_raw_cl_a) == len(a_raw_cl_a) and len(b_raw_cl_a) >= 2:
+                b_cl_sh = [_clause_content_shingles(c, "negation") for c in b_raw_cl_a]
+                a_cl_sh = [_clause_content_shingles(c, "negation") for c in a_raw_cl_a]
+                n_cl = len(b_raw_cl_a)
+                cl_pairs = sorted(
+                    (
+                        (
+                            _jaccard(b_cl_sh[bi], a_cl_sh[ai]),
+                            1 if bi == ai else 0,
+                            -abs(bi - ai),
+                            bi,
+                            ai,
+                        )
+                        for bi in range(n_cl)
+                        for ai in range(n_cl)
+                    ),
+                    reverse=True,
+                )
+                u_b: set[int] = set()
+                u_a: set[int] = set()
+                for sim, _, _, bi, ai in cl_pairs:
+                    if bi in u_b or ai in u_a:
+                        continue
+                    u_b.add(bi)
+                    u_a.add(ai)
+                    if sim < 0.35:
+                        continue
+                    b_ca = _extract_approx_numeric_signatures(b_raw_cl_a[bi])
+                    a_ca = _extract_approx_numeric_signatures(a_raw_cl_a[ai])
+                    clause_hit = False
+                    for sig in sorted(set(b_ca) & set(a_ca)):
+                        if (
+                            sum(b_ca[sig].values()) == sum(a_ca[sig].values())
+                            and b_ca[sig] != a_ca[sig]
+                        ):
+                            approx_shifts.append(
+                                f"{'–'.join(sig)} (clause {bi + 1}->{ai + 1}: {dict(b_ca[sig])}->{dict(a_ca[sig])})"
+                            )
+                            clause_hit = True
+                    if not clause_hit:
+                        b_co: dict[tuple[str, ...], list[bool]] = {}
+                        a_co: dict[tuple[str, ...], list[bool]] = {}
+                        for sig, flag in _extract_approx_numeric_occurrences(
+                            b_raw_cl_a[bi]
+                        ):
+                            b_co.setdefault(sig, []).append(flag)
+                        for sig, flag in _extract_approx_numeric_occurrences(
+                            a_raw_cl_a[ai]
+                        ):
+                            a_co.setdefault(sig, []).append(flag)
+                        for sig in sorted(set(b_co) & set(a_co)):
+                            if (
+                                len(b_co[sig]) == len(a_co[sig])
+                                and len(b_co[sig]) >= 2
+                                and b_co[sig] != a_co[sig]
+                            ):
+                                approx_shifts.append(
+                                    f"{'–'.join(sig)} (in-clause order {b_co[sig]}->{a_co[sig]})"
+                                )
+            else:
+                b_occ = _extract_approx_numeric_occurrences(b_text)
+                a_occ = _extract_approx_numeric_occurrences(a_text)
+                b_seq_by_sig: dict[tuple[str, ...], list[bool]] = {}
+                a_seq_by_sig: dict[tuple[str, ...], list[bool]] = {}
+                for sig, flag in b_occ:
+                    b_seq_by_sig.setdefault(sig, []).append(flag)
+                for sig, flag in a_occ:
+                    a_seq_by_sig.setdefault(sig, []).append(flag)
+                for sig in sorted(set(b_seq_by_sig) & set(a_seq_by_sig)):
+                    if (
+                        len(b_seq_by_sig[sig]) == len(a_seq_by_sig[sig])
+                        and len(b_seq_by_sig[sig]) >= 2
+                        and b_seq_by_sig[sig] != a_seq_by_sig[sig]
+                    ):
+                        approx_shifts.append(
+                            f"{'–'.join(sig)} (order {b_seq_by_sig[sig]}->{a_seq_by_sig[sig]})"
+                        )
+        if approx_shifts:
             findings.append(
                 Finding(
-                    code="INVARIANT_SENTENCE_CITATION_DRIFT",
-                    severity="FAIL",
+                    code="APPROX_NUMERIC_QUALIFIER_SHIFT",
+                    severity="REVIEW_REQUIRED",
                     file=label,
                     line=a_line,
-                    detail=f"Per-sentence citation attribution changed: before={b_c_seq}; after={a_c_seq}.",
+                    detail=(
+                        f"Approximate numeric qualifier ('约'/'~'/'approximately') inserted, removed, or swapped "
+                        f"next to aligned number(s): {', '.join(approx_shifts)}; verify numerical precision."
+                    ),
                     snippet=a_text[:140],
                 )
             )
@@ -3014,26 +3817,163 @@ def compare_revisions(
             )
         )
 
-    # 3. Document-Level Citation-key & Sequence Order Lock (LaTeX, Pandoc, brace, [n], author-year)
-    b_cites = extract_citations(before_text)
-    a_cites = extract_citations(after_text)
-    if b_cites != a_cites:
-        findings.append(
-            Finding(
-                code="INVARIANT_CITATION_DRIFT",
-                severity="FAIL",
-                file=label,
-                line=0,
-                detail=f"Citation keys or order changed. Before={b_cites}; After={a_cites}",
-            )
-        )
+    # 3. Document-Level Citation-group, Key-set, Locator & Order Lock (LaTeX, Pandoc, brace, [n], author-year)
+    b_cite_groups, b_cite_bad = extract_citation_groups_with_diagnostics(before_text)
+    a_cite_groups, a_cite_bad = extract_citation_groups_with_diagnostics(after_text)
+    b_cite_counts = citation_count_summary(b_cite_groups)
+    a_cite_counts = citation_count_summary(a_cite_groups)
+    _compare_citation_group_lists(
+        b_cite_groups,
+        a_cite_groups,
+        b_cite_bad,
+        a_cite_bad,
+        label=label,
+        line=0,
+        snippet="",
+        drift_code="INVARIANT_CITATION_DRIFT",
+        findings=findings,
+    )
 
     # 4. DOCX Zotero OOXML Field Integrity Comparison
     zotero_summary = _compare_docx_zotero(before_path, after_path, label, findings)
 
-    # 5. Sentence-aligned Invariants & Explicit Abstention Checks
+    # 5. Natural Sentence vs. Semicolon Segment Tracking & Copy-Mode Natural Boundary Lock
+    before_nat_sents = _split_natural_sentences(before_text)
+    after_nat_sents = _split_natural_sentences(after_text)
     before_sents = _split_sentences(before_text)
     after_sents = _split_sentences(after_text)
+    if mode == "copy":
+        if len(before_nat_sents) != len(after_nat_sents):
+            findings.append(
+                Finding(
+                    code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
+                    severity="FAIL",
+                    file=label,
+                    line=after_nat_sents[0][0] if after_nat_sents else 0,
+                    detail=(
+                        f"Copy-mode authorization exceeded: natural sentence count changed "
+                        f"({len(before_nat_sents)} -> {len(after_nat_sents)}, excluding semicolons); "
+                        f"Copy mode locks natural sentence boundaries."
+                    ),
+                    snippet=after_nat_sents[0][1][:140] if after_nat_sents else "",
+                )
+            )
+        else:
+            nat_matcher = difflib.SequenceMatcher(
+                None,
+                [s for _, s in before_nat_sents],
+                [s for _, s in after_nat_sents],
+            )
+            for n_tag, ni1, ni2, nj1, nj2 in nat_matcher.get_opcodes():
+                if n_tag == "equal":
+                    continue
+                if n_tag in {"insert", "delete"} or (ni2 - ni1) != (nj2 - nj1):
+                    first_ln = (
+                        after_nat_sents[nj1][0]
+                        if nj1 < len(after_nat_sents)
+                        else (
+                            before_nat_sents[ni1][0]
+                            if ni1 < len(before_nat_sents)
+                            else 0
+                        )
+                    )
+                    snip = (
+                        after_nat_sents[nj1][1][:140]
+                        if nj1 < len(after_nat_sents)
+                        else (
+                            before_nat_sents[ni1][1][:140]
+                            if ni1 < len(before_nat_sents)
+                            else ""
+                        )
+                    )
+                    findings.append(
+                        Finding(
+                            code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
+                            severity="FAIL",
+                            file=label,
+                            line=first_ln,
+                            detail=(
+                                f"Copy-mode authorization exceeded: natural sentence alignment shifted "
+                                f"({ni2 - ni1} -> {nj2 - nj1}); Copy mode locks natural sentence boundaries."
+                            ),
+                            snippet=snip,
+                        )
+                    )
+                elif (ni2 - ni1) >= 1:
+                    k_len = ni2 - ni1
+                    term_re = re.compile(r"[。！？.!?][\"'”’）)\]\s]*$")
+                    term_changed = any(
+                        bool(term_re.search(before_nat_sents[ni1 + k][1]))
+                        != bool(term_re.search(after_nat_sents[nj1 + k][1]))
+                        for k in range(k_len)
+                    )
+                    if term_changed:
+                        findings.append(
+                            Finding(
+                                code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
+                                severity="FAIL",
+                                file=label,
+                                line=after_nat_sents[nj1][0],
+                                detail=(
+                                    "Copy-mode authorization exceeded: sentence-terminal punctuation "
+                                    "changed across line/sentence boundary."
+                                ),
+                                snippet=after_nat_sents[nj1][1][:140],
+                            )
+                        )
+                    elif k_len >= 2:
+                        lost_list: list[Counter[str]] = []
+                        gained_list: list[Counter[str]] = []
+                        b_edges: list[set[str]] = []
+                        a_edges: list[set[str]] = []
+                        for k in range(k_len):
+                            b_seq = _normalize_boundary_tokens(
+                                before_nat_sents[ni1 + k][1]
+                            )
+                            a_seq = _normalize_boundary_tokens(
+                                after_nat_sents[nj1 + k][1]
+                            )
+                            bt = Counter(b_seq)
+                            at = Counter(a_seq)
+                            lost_list.append(bt - at)
+                            gained_list.append(at - bt)
+                            b_edges.append(set(b_seq[:2] + b_seq[-2:]))
+                            a_edges.append(set(a_seq[:2] + a_seq[-2:]))
+                        migrated = False
+                        for k1 in range(k_len):
+                            for k2 in range(k_len):
+                                if k1 == k2:
+                                    continue
+                                shared = lost_list[k1] & gained_list[k2]
+                                if sum(shared.values()) >= 2:
+                                    migrated = True
+                                    break
+                                edge_hits = [
+                                    tok
+                                    for tok in shared
+                                    if tok not in {"a", "an", "the"}
+                                    and (len(tok) >= 2 or "\u4e00" <= tok <= "\u9fff")
+                                    and (tok in b_edges[k1] and tok in a_edges[k2])
+                                ]
+                                if edge_hits:
+                                    migrated = True
+                                    break
+                            if migrated:
+                                break
+                        if migrated:
+                            findings.append(
+                                Finding(
+                                    code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
+                                    severity="FAIL",
+                                    file=label,
+                                    line=after_nat_sents[nj1][0],
+                                    detail=(
+                                        "Copy-mode authorization exceeded: clause/token content migrated across "
+                                        "natural sentence boundaries despite identical sentence count."
+                                    ),
+                                    snippet=after_nat_sents[nj1][1][:140],
+                                )
+                            )
     matcher = difflib.SequenceMatcher(
         None,
         [s for _, s in before_sents],
@@ -3057,20 +3997,6 @@ def compare_revisions(
                     is_aligned_pair=True,
                 )
         elif tag == "insert":
-            if mode == "copy":
-                findings.append(
-                    Finding(
-                        code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
-                        severity="FAIL",
-                        file=label,
-                        line=a_chunk[0][0] if a_chunk else 0,
-                        detail=(
-                            f"Copy-mode authorization exceeded: inserted {len(a_chunk)} new sentence(s); "
-                            f"Copy mode locks sentence boundaries."
-                        ),
-                        snippet=a_chunk[0][1][:140] if a_chunk else "",
-                    )
-                )
             for a_ln, a_s in a_chunk:
                 _check_pair_invariants(
                     "",
@@ -3085,22 +4011,27 @@ def compare_revisions(
             b_joined = " ".join(s for _, s in b_chunk)
             a_joined = " ".join(s for _, s in a_chunk)
             first_line = a_chunk[0][0] if a_chunk else (b_chunk[0][0] if b_chunk else 0)
-            if tag == "delete":
-                if mode == "copy":
-                    findings.append(
-                        Finding(
-                            code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
-                            severity="FAIL",
-                            file=label,
-                            line=first_line,
-                            detail=(
-                                f"Copy-mode authorization exceeded: deleted {len(b_chunk)} sentence(s); "
-                                f"Copy mode locks sentence boundaries."
-                            ),
-                            snippet=b_joined[:140],
-                        )
+            if tag == "delete" and mode != "copy":
+                findings.append(
+                    Finding(
+                        code="SENTENCE_BOUNDARY_CHANGED",
+                        severity="REVIEW_REQUIRED",
+                        file=label,
+                        line=first_line,
+                        detail=(
+                            f"Whole sentence(s) deleted ({len(b_chunk)} -> 0); "
+                            f"verify no scientific finding or qualifier was silently dropped."
+                        ),
+                        snippet=b_joined[:140],
                     )
-                else:
+                )
+            elif tag == "replace" and len(b_chunk) != len(a_chunk) and mode != "copy":
+                # Pure punctuation/conjunction split/merge with identical token content
+                # should NOT trigger false-positive review fatigue in polish mode.
+                pure_split = _normalize_boundary_tokens(
+                    b_joined
+                ) == _normalize_boundary_tokens(a_joined)
+                if not pure_split:
                     findings.append(
                         Finding(
                             code="SENTENCE_BOUNDARY_CHANGED",
@@ -3108,47 +4039,12 @@ def compare_revisions(
                             file=label,
                             line=first_line,
                             detail=(
-                                f"Whole sentence(s) deleted ({len(b_chunk)} -> 0); "
-                                f"verify no scientific finding or qualifier was silently dropped."
-                            ),
-                            snippet=b_joined[:140],
-                        )
-                    )
-            elif tag == "replace" and len(b_chunk) != len(a_chunk):
-                if mode == "copy":
-                    findings.append(
-                        Finding(
-                            code="COPY_SENTENCE_BOUNDARY_EXCEEDED",
-                            severity="FAIL",
-                            file=label,
-                            line=first_line,
-                            detail=(
-                                f"Copy-mode authorization exceeded: sentence count changed "
-                                f"({len(b_chunk)} -> {len(a_chunk)}); Copy mode locks sentence boundaries."
+                                f"Substantive sentence split/merge ({len(b_chunk)} -> {len(a_chunk)} sentences); "
+                                f"verify clause-level subject/citation/number attribution."
                             ),
                             snippet=a_joined[:140],
                         )
                     )
-                else:
-                    # Pure punctuation/conjunction split/merge with identical token content
-                    # should NOT trigger false-positive review fatigue in polish mode.
-                    pure_split = _normalize_boundary_tokens(
-                        b_joined
-                    ) == _normalize_boundary_tokens(a_joined)
-                    if not pure_split:
-                        findings.append(
-                            Finding(
-                                code="SENTENCE_BOUNDARY_CHANGED",
-                                severity="REVIEW_REQUIRED",
-                                file=label,
-                                line=first_line,
-                                detail=(
-                                    f"Substantive sentence split/merge ({len(b_chunk)} -> {len(a_chunk)} sentences); "
-                                    f"verify clause-level subject/citation/number attribution."
-                                ),
-                                snippet=a_joined[:140],
-                            )
-                        )
             _check_pair_invariants(
                 b_joined,
                 a_joined,
@@ -3178,6 +4074,12 @@ def compare_revisions(
         "verdict": verdict,
         "status": legacy_status,
         "mechanical_scope_note": MECHANICAL_SCOPE_NOTE,
+        "before_natural_sentences": len(before_nat_sents),
+        "after_natural_sentences": len(after_nat_sents),
+        "before_clause_segments": len(before_sents),
+        "after_clause_segments": len(after_sents),
+        "before_citation_counts": b_cite_counts,
+        "after_citation_counts": a_cite_counts,
         **zotero_summary,
         "findings": [asdict(f) for f in findings],
     }
@@ -3240,6 +4142,15 @@ def _emit(payload: dict[str, Any], json_output: bool) -> None:
     if payload.get("error"):
         print(f"Detail: {payload['error']}")
     if payload.get("mode") == "compare":
+        bc = payload.get("before_citation_counts") or {}
+        ac = payload.get("after_citation_counts") or {}
+        print(
+            "Counts: "
+            f"citations=groups:{bc.get('groups', 0)}/keys:{bc.get('key_occurrences', 0)}/unique:{bc.get('unique_keys', 0)}"
+            f" -> groups:{ac.get('groups', 0)}/keys:{ac.get('key_occurrences', 0)}/unique:{ac.get('unique_keys', 0)}; "
+            f"sentences=nat:{payload.get('before_natural_sentences', 0)}/seg:{payload.get('before_clause_segments', 0)}"
+            f" -> nat:{payload.get('after_natural_sentences', 0)}/seg:{payload.get('after_clause_segments', 0)}"
+        )
         findings = payload.get("findings", [])
         if not findings:
             print("No mechanical invariant drift detected.")
@@ -3251,7 +4162,12 @@ def _emit(payload: dict[str, Any], json_output: bool) -> None:
     for res in payload.get("results", []):
         print(
             f"- {res['file']}: {res['verdict']} "
-            f"(quantities={res['quantities_detected']}, citations={res['citations_detected']}, "
+            f"(quantities={res['quantities_detected']}, "
+            f"citations=groups:{res.get('citation_groups_detected', 0)}/"
+            f"keys:{res['citations_detected']}/"
+            f"unique:{res.get('citation_unique_keys_detected', 0)}, "
+            f"sentences=nat:{res.get('natural_sentences_detected', 0)}/"
+            f"seg:{res.get('clause_segments_detected', 0)}, "
             f"zotero_fields={res.get('zotero_fields_detected', 0)}, findings={len(res['findings'])})"
         )
         for f in res["findings"]:

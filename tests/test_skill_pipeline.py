@@ -317,6 +317,41 @@ class TestSkillPipeline(unittest.TestCase):
                     0,
                     "PASS_MECHANICAL",
                 ),
+                (
+                    "multikey_delete",
+                    "信号通路具有保守性 {refA,refB}。\n",
+                    "信号通路具有保守性 {refA}。\n",
+                    1,
+                    "FAIL",
+                ),
+                (
+                    "multikey_reorder",
+                    "信号通路具有保守性 {refA,refB}。\n",
+                    "信号通路具有保守性 {refB,refA}。\n",
+                    1,
+                    "REVIEW_REQUIRED",
+                ),
+                (
+                    "approx_swap",
+                    "甲组约37%，乙组37%。\n",
+                    "甲组37%，乙组约37%。\n",
+                    1,
+                    "REVIEW_REQUIRED",
+                ),
+                (
+                    "space_thousands_power",
+                    "催化效率高约 2 500 倍且加速约 10⁷ 倍。\n",
+                    "催化效率高约 3 500 倍且加速约 10⁸ 倍。\n",
+                    1,
+                    "FAIL",
+                ),
+                (
+                    "cross_clause_cite_jump",
+                    "甲组产量提高{refA}，乙组产量提高。\n",
+                    "甲组产量提高，乙组产量提高{refA}。\n",
+                    1,
+                    "FAIL",
+                ),
             ]
             for label, before_txt, after_txt, exp_rc, exp_verdict in zh_cases:
                 with self.subTest(zh_preflight=label):
@@ -331,6 +366,54 @@ class TestSkillPipeline(unittest.TestCase):
                         r.returncode, exp_rc, msg=f"{label}: {r.stdout}{r.stderr}"
                     )
                     self.assertEqual(json.loads(r.stdout)["verdict"], exp_verdict)
+
+            # Equal-count Copy-mode natural sentence boundary migration -> FAIL; comma->semicolon -> PASS
+            cm_b = tmp / "copy_mig_b.md"
+            cm_a = tmp / "copy_mig_a.md"
+            cm_b.write_text("甲升高；乙下降。丙不变。\n", encoding="utf-8")
+            cm_a.write_text("甲升高。乙下降；丙不变。\n", encoding="utf-8")
+            r_mig = _run_py(
+                preflight_script,
+                "--compare",
+                str(cm_b),
+                str(cm_a),
+                "--mode",
+                "copy",
+                "--json",
+            )
+            self.assertEqual(r_mig.returncode, 1, msg=r_mig.stdout + r_mig.stderr)
+            self.assertEqual(json.loads(r_mig.stdout)["verdict"], "FAIL")
+
+            cs_b = tmp / "copy_semi_b.md"
+            cs_a = tmp / "copy_semi_a.md"
+            cs_b.write_text("甲升高，乙下降。\n", encoding="utf-8")
+            cs_a.write_text("甲升高；乙下降。\n", encoding="utf-8")
+            r_cs = _run_py(
+                preflight_script,
+                "--compare",
+                str(cs_b),
+                str(cs_a),
+                "--mode",
+                "copy",
+                "--json",
+            )
+            self.assertEqual(r_cs.returncode, 0, msg=r_cs.stdout + r_cs.stderr)
+            self.assertEqual(json.loads(r_cs.stdout)["verdict"], "PASS_MECHANICAL")
+
+            # Sanitized 16 groups / 22 key occurrences / 14 unique keys single-file count fixture
+            cnt_f = tmp / "counts_16_22_14.md"
+            cnt_f.write_text(
+                "S1 {k1,k2} {k3}. S2 {k4,k5} {k6}. S3 {k7,k8} {k9}. "
+                "S4 {k10,k11} {k12}. S5 {k13,k14} {k1}. S6 {k2,k3} {k4}. "
+                "S7 {k5} {k6}. S8 {k7} {k8}.\n",
+                encoding="utf-8",
+            )
+            r_cnt = _run_py(preflight_script, "--files", str(cnt_f), "--json")
+            self.assertEqual(r_cnt.returncode, 0, msg=r_cnt.stdout + r_cnt.stderr)
+            res0 = json.loads(r_cnt.stdout)["results"][0]
+            self.assertEqual(res0["citation_groups_detected"], 16)
+            self.assertEqual(res0["citation_key_occurrences_detected"], 22)
+            self.assertEqual(res0["citation_unique_keys_detected"], 14)
 
 
 if __name__ == "__main__":
