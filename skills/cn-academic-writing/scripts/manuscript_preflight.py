@@ -3024,6 +3024,8 @@ def audit_manuscript(path: Path) -> dict[str, Any]:
         "findings": [asdict(f) for f in findings],
         "uncovered_manual_checks": [
             "Unitless prose ratios without attached SI/chemical units",
+            "Character-threshold long-sentence alerts and stylistic/AI-flavor phrasing",
+            "Reader comprehension, missing experimental methods/subjects/comparators, unexplained constructs, and table column orthogonality (run ColdRead / Naive-Reader gate)",
             "Deep semantic entailment, experimental validity, and unstated causal leaps",
             "Visual figure-panel verification and primary-source full-text concordance",
         ],
@@ -4082,6 +4084,7 @@ def compare_revisions(
         "after_citation_counts": a_cite_counts,
         **zotero_summary,
         "findings": [asdict(f) for f in findings],
+        "uncovered_manual_checks": list(after_audit["uncovered_manual_checks"]),
     }
 
 
